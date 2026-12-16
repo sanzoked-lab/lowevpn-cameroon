@@ -139,16 +139,16 @@ def approval_body(
         return (
             f"新的付款待确认：#{payment_id} — {amount_xaf:,} {currency}。\n\n"
             f"请查看付款凭证并一键确认：\n{url}\n\n"
-            "此链接仅限本人使用，7 天后过期。"
+            "此链接仅限本人使用，3 分钟后过期。"
         )
     if language == "fr":
         return (
             f"Nouveau paiement à confirmer: #{payment_id} — {amount_xaf:,} {currency}.\n\n"
             f"Vérifiez la preuve puis confirmez en un clic:\n{url}\n\n"
-            "Ce lien est personnel et expire dans 7 jours."
+            "Ce lien est personnel et expire dans 3 minutes."
         )
     return (
         f"Payment awaiting confirmation: #{payment_id} — {amount_xaf:,} {currency}.\n\n"
         f"Review the attached proof and confirm with one click:\n{url}\n\n"
-        "This link is private and expires in 7 days."
+        "This link is private and expires in 3 minutes."
     )

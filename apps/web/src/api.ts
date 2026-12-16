@@ -155,6 +155,47 @@ export type Payment = {
   proof_file?: string | null;
 };
 
+export type FridayOffer = {
+  active: boolean;
+  id?: string;
+  label?: string;
+  discount_percent?: number;
+  stock?: number;
+  remaining?: number;
+  ends_at?: string;
+};
+
+export type PointsMe = {
+  balance: number;
+  value_xaf: number;
+  referral_code: string;
+  referred_by: boolean;
+  referred_sales: number;
+  can_withdraw: boolean;
+  config: Record<string, number>;
+  ledger: Array<{ points: number; reason: string; created_at: string }>;
+};
+
+export type Withdrawal = {
+  id: number;
+  user_id: number;
+  points: number;
+  amount_xaf: number;
+  status: string;
+  note: string;
+  created_at: string;
+};
+
+export type CommunityTask = {
+  id: string;
+  title: string;
+  description: string;
+  cta: string;
+  link: string;
+  points: number;
+  claimed: boolean;
+};
+
 export type PublicSettings = {
   brand: string;
   country: string;

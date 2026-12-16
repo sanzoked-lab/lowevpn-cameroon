@@ -5,7 +5,7 @@ import {
   Activity, ArrowDown, ArrowUp, BarChart3, CheckCircle2, CreditCard, Download, Gauge, Gift, Globe2,
   Power, RefreshCw, Route, Smartphone, Trash2, WifiOff,
 } from 'lucide-react';
-import { api, type Package, type Payment, type PricingRules, type PublicSettings, type Quote, type Subscription } from '../api';
+import { api, type FridayOffer, type Package, type Payment, type PointsMe, type PricingRules, type PublicSettings, type Quote, type Subscription } from '../api';
 import { statusLabel } from '../i18n';
 import { formatDate } from '../utils';
 import type { RegionId } from '../regions';
@@ -358,6 +358,10 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
   const [proofReference, setProofReference] = useState('');
   const [proofStatus, setProofStatus] = useState('');
   const [proofNote, setProofNote] = useState('');
+  const [usePoints, setUsePoints] = useState(false);
+  const [useFriday, setUseFriday] = useState(false);
+  const [points, setPoints] = useState<PointsMe | null>(null);
+  const [fridayOffer, setFridayOffer] = useState<FridayOffer | null>(null);
 
   async function submitProof(event: React.FormEvent) {
     event.preventDefault();
@@ -395,6 +399,9 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
       setSettings(s);
       if (s.payments.length) setProvider(s.payments[0]);
     }).catch(() => undefined);
+    api.get<PointsMe>('/points/me').then(setPoints).catch(() => undefined);
+    api.get<FridayOffer>('/promotions/friday', false)
+      .then((offer) => setFridayOffer(offer.active ? offer : null)).catch(() => undefined);
   }, [slug, lang]);
 
   useEffect(() => {
@@ -421,6 +428,7 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
     try {
       setResult(await api.post('/payments/purchase', {
         package_id: pkg.id, provider, phone, promo_code: promo || undefined,
+        use_points: usePoints, friday_promo: useFriday,
         idempotency_key: crypto.randomUUID(),
         ...(pkg.customizable ? {
           custom_hours: customHours,
@@ -468,6 +476,18 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
             <label>{t('promoCode')}
               <input value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="WELCOME500" />
             </label>
+            {region === 'cm' && points && points.balance > 0 && (
+              <label className="check-row">
+                <input type="checkbox" checked={usePoints} onChange={(e) => setUsePoints(e.target.checked)} />
+                {t('usePoints')} ({points.balance} · {points.value_xaf.toLocaleString()} FCFA)
+              </label>
+            )}
+            {fridayOffer && (
+              <label className="check-row friday-check">
+                <input type="checkbox" checked={useFriday} onChange={(e) => setUseFriday(e.target.checked)} />
+                {t('fridayFlash')} −{fridayOffer.discount_percent}% · {fridayOffer.remaining} {t('fridayLeft')}
+              </label>
+            )}
             <button className="primary-button wide" type="submit">{t('initiate')}</button>
           </form>
           {settings && (settings.deposit_numbers?.mtn_momo || settings.deposit_numbers?.orange_money) && (

@@ -776,10 +776,12 @@ def test_bulk_discount_stacks_with_promo_without_going_negative():
         })
         assert buy.status_code == 200, buy.text
         body = buy.json()
-        # 2000 base: 400 volume discount leaves 1600, promo is capped to that.
+        # 2000 base: 400 volume discount plus a 5000 promo would zero the order.
+        # The margin rule caps total discounts at 65%, so 700 XAF is retained.
         assert body["bulk_discount_xaf"] == 400
-        assert body["promo_discount_xaf"] == 1600
-        assert body["amount_xaf"] == 0
+        assert body["promo_discount_xaf"] == 900
+        assert body["amount_xaf"] == 700
+        assert body["margin_cap_percent"] == 65
 
 
 def _email_signup(client: TestClient, email: str, phone: str) -> tuple[str, str]:
@@ -1070,4 +1072,147 @@ def test_china_qr_purchase_proof_and_admin_confirmation():
 
         rows = client.get("/payments", headers={**auth_header(token), **cn_headers}).json()
         assert rows[0]["currency"] == "CNY" and rows[0]["amount_label"] == "¥29"
+
+
+def test_community_missions_are_optional_and_reward_once():
+    with TestClient(app) as client:
+        token = register_and_login(client, "670000701")
+        headers = {**auth_header(token), "Accept-Language": "en"}
+        tasks = client.get("/community/tasks", headers=headers).json()
+        assert len(tasks) == 5
+        assert all(not item["claimed"] for item in tasks)
+        join = next(item for item in tasks if item["id"] == "join_group")
+        assert join["points"] == 10 and "chat.whatsapp.com" in join["link"]
+
+        claim = client.post("/community/tasks/join_group/claim", headers=auth_header(token), json={"note": "joined"})
+        assert claim.status_code == 200, claim.text
+        assert claim.json()["balance"] >= 10
+        assert client.post("/community/tasks/join_group/claim", headers=auth_header(token), json={}).status_code == 409
+
+        feedback = client.post("/feedback", headers=auth_header(token), json={
+            "stars": 5, "speed_ok": True, "comment": "Speed is good so far.",
+        })
+        assert feedback.status_code == 200, feedback.text
+        assert feedback.json()["points"] == 5
+        assert client.post("/feedback", headers=auth_header(token), json={"stars": 5}).status_code == 409
+
+        refreshed = client.get("/community/tasks", headers=headers).json()
+        assert next(item for item in refreshed if item["id"] == "join_group")["claimed"] is True
+        ledger = client.get("/points/me", headers=auth_header(token)).json()["ledger"]
+        assert any(row["reason"] == "feedback" for row in ledger)
+
+
+def test_referral_reward_applies_only_to_first_deposit():
+    with TestClient(app) as client:
+        admin = admin_token(client)
+        referrer_token = register_and_login(client, "670000702")
+        code = client.get("/points/me", headers=auth_header(referrer_token)).json()["referral_code"]
+
+        created = client.post("/auth/register", json={
+            "phone": "670000703", "password": "Customer123!",
+            "full_name": "Referred Customer", "referral_code": code,
+        })
+        assert created.status_code == 200, created.text
+        otp = created.json()["dev_otp"]
+        assert client.post("/auth/verify-otp", json={"identifier": "670000703", "code": otp}).status_code == 200
+        referred = client.post("/auth/login", json={"phone": "670000703", "password": "Customer123!"}).json()["access_token"]
+
+        packages = client.get("/packages").json()
+        pkg = next(p for p in packages if p["slug"] == "data-5gb")
+
+        def deposit(key: str):
+            buy = client.post("/payments/purchase", headers=auth_header(referred), json={
+                "package_id": pkg["id"], "provider": "manual", "phone": "670000703",
+                "idempotency_key": key,
+            })
+            assert buy.status_code == 200, buy.text
+            body = buy.json()
+            attach_proof(client, referred, body["id"], body["amount_xaf"], body["reference"], "+237670000703")
+            assert client.post(f"/admin/payments/{body['id']}/confirm", headers=auth_header(admin), json={}).status_code == 200
+
+        deposit("referral-first-1")
+        referrer = client.get("/points/me", headers=auth_header(referrer_token)).json()
+        assert referrer["referred_sales"] == 1
+        assert referrer["balance"] >= 10
+        balance_after_first = referrer["balance"]
+
+        deposit("referral-second-1")
+        again = client.get("/points/me", headers=auth_header(referrer_token)).json()
+        assert again["referred_sales"] == 1
+        assert again["balance"] == balance_after_first
+
+
+def test_points_reduce_package_price_inside_margin_cap():
+    with TestClient(app) as client:
+        token = register_and_login(client, "670000704")
+        headers = auth_header(token)
+        assert client.post("/community/tasks/join_group/claim", headers=headers, json={}).status_code == 200
+        assert client.get("/points/me", headers=headers).json()["balance"] == 10
+
+        pkg = next(p for p in client.get("/packages").json() if p["slug"] == "data-5gb")
+        buy = client.post("/payments/purchase", headers=headers, json={
+            "package_id": pkg["id"], "provider": "manual", "phone": "670000704",
+            "idempotency_key": "points-discount-1", "use_points": True,
+        })
+        assert buy.status_code == 200, buy.text
+        body = buy.json()
+        assert body["points_discount_xaf"] == 100
+        assert body["amount_xaf"] == 900
+        assert body["margin_cap_percent"] == 65
+        assert client.get("/points/me", headers=headers).json()["balance"] == 0
+
+
+def test_friday_offer_is_friday_only():
+    from datetime import datetime, timedelta, timezone
+
+    from app.promo import friday_offer
+
+    tz = timezone(timedelta(hours=1))
+    friday = datetime(2026, 12, 18, 12, tzinfo=tz)
+    saturday = datetime(2026, 12, 19, 12, tzinfo=tz)
+    assert friday.weekday() == 4 and saturday.weekday() == 5
+
+    offer = friday_offer(friday)
+    assert offer["active"] is True
+    assert offer["discount_percent"] in (10, 15, 20, 25)
+    assert friday_offer(saturday) == {"active": False}
+
+
+def test_cancel_approval_link_and_revoke_vip_after_mistake():
+    import jwt
+
+    with TestClient(app) as client:
+        admin = admin_token(client)
+        token = register_and_login(client, "670000706")
+        headers = auth_header(token)
+        pkg = next(p for p in client.get("/packages").json() if p["slug"] == "data-5gb")
+
+        def deposit(key: str) -> dict:
+            buy = client.post("/payments/purchase", headers=headers, json={
+                "package_id": pkg["id"], "provider": "manual", "phone": "670000706",
+                "idempotency_key": key,
+            })
+            assert buy.status_code == 200, buy.text
+            body = buy.json()
+            attach_proof(client, token, body["id"], body["amount_xaf"], body["reference"], "+237670000706")
+            return body
+
+        pending = deposit("approval-cancel-1")
+        link = client.post(f"/admin/payments/{pending['id']}/approval-link", headers=auth_header(admin))
+        assert link.status_code == 200, link.text
+        signed = link.json()["url"].rsplit("/", 1)[1]
+        payload = jwt.decode(signed, settings.secret_key, algorithms=["HS256"])
+        assert payload["exp"] - payload["iat"] == 180
+
+        cancelled = client.post(f"/admin/payments/{pending['id']}/cancel-approval", headers=auth_header(admin))
+        assert cancelled.status_code == 200, cancelled.text
+        blocked = client.get(f"/admin/payments/approve/{signed}")
+        assert blocked.status_code == 409
+
+        settled = deposit("vip-revoke-1")
+        confirmed = client.post(f"/admin/payments/{settled['id']}/confirm", headers=auth_header(admin), json={"note": "test"})
+        assert confirmed.status_code == 200, confirmed.text
+        revoked = client.post(f"/admin/payments/{settled['id']}/revoke-vip", headers=auth_header(admin))
+        assert revoked.status_code == 200, revoked.text
+        assert revoked.json()["revoked"] is True
 

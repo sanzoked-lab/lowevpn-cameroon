@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .loyalty import DEFAULT_CONFIG as POINTS_CONFIG, ensure_code
 from .models import Package, SystemSetting, User
 from .regions import cn_catalogue, profile_for
 from .security import hash_password, normalize_phone, verify_password
@@ -51,6 +52,8 @@ def seed_database(db: Session) -> None:
         db.add(SystemSetting(key="bulk_discount", value={
             "min_xaf": 2000, "percent": 20, "enabled": True,
         }))
+    if db.get(SystemSetting, "lowe_points") is None:
+        db.add(SystemSetting(key="lowe_points", value=dict(POINTS_CONFIG)))
     if db.get(SystemSetting, "deposit_numbers") is None:
         db.add(SystemSetting(key="deposit_numbers", value={
             "mtn_momo": "653852841 — Bryan SERAPHIN",
@@ -102,3 +105,7 @@ def seed_database(db: Session) -> None:
             admin.role = "super_admin"
             admin.is_verified = True
     db.commit()
+    # Every account, including staff, gets a stable referral code.
+    for user in db.scalars(select(User)).all():
+        if not user.referral_code:
+            ensure_code(db, user)

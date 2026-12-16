@@ -31,6 +31,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
   const [done, setDone] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const refCode = new URLSearchParams(window.location.search).get('ref') || '';
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -67,6 +68,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
           phone: normalizeCameroonPhone(phone),
           full_name: fullName.trim(),
           email: identifier.trim(),
+          referral_code: refCode || undefined,
         }, false);
         setDevOtp(result.dev_otp || '');
         setDelivery(result.email_delivery || '');
@@ -94,7 +96,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
         // Email code completes sign-in, binds the number and issues the session.
         const result = await api.post<SessionResult>('/auth/email/login', {
           email: identifier.trim(), code, phone: phone || undefined,
-          full_name: fullName || undefined,
+          full_name: fullName || undefined, referral_code: refCode || undefined,
         }, false);
         api.setToken(result.access_token);
         navigate(result.user.role === 'customer' ? '/app' : '/admin');

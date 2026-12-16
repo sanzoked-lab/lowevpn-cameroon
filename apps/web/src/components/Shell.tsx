@@ -9,6 +9,7 @@ import type { translator, Lang } from '../i18n';
 import type { ThemeName } from '../theme';
 import { nextLang, type RegionId } from '../regions';
 import { SUPPORT_WHATSAPP, whatsappUrl } from '../utils';
+import { LoweHelper } from './LoweHelper';
 
 type T = ReturnType<typeof translator>;
 
@@ -125,6 +126,8 @@ export function Shell({ children, t, lang, region = 'cm', setLang, theme, setThe
           </NavLink>
         ))}
       </nav>
+
+      <LoweHelper t={t} />
     </div>
   );
 }

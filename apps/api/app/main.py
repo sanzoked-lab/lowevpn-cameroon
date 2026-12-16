@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import ai_bot, emailer, notifications, payments, proof as proof_module, vpn as vpn_module
+from . import ai_bot, community, emailer, loyalty, notifications, payments, proof as proof_module, promo as promo_module, vpn as vpn_module
 from .config import settings
 from .db import Base, engine, get_db
 from .i18n import lang_of, t
@@ -30,12 +30,15 @@ from .models import (
     AuditLog,
     ConnectionSession,
     Device,
+    LowePointsLedger,
     Notification,
     OtpCode,
     Package,
     Payment,
     PaymentProof,
+    PointWithdrawal,
     PromoCode,
+    ReferralReward,
     Subscription,
     SupportMessage,
     SupportTicket,
@@ -105,6 +108,10 @@ def startup() -> None:
                 connection.exec_driver_sql(
                     "ALTER TABLE users ADD COLUMN phone_bound BOOLEAN DEFAULT 0"
                 )
+            if "referral_code" not in columns:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN referral_code VARCHAR(16)")
+            if "referred_by_id" not in columns:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN referred_by_id INTEGER")
             # Legacy phone-first accounts are already bound to their number.
             connection.exec_driver_sql(
                 "UPDATE users SET phone_bound = 1 WHERE phone_bound = 0 AND is_verified = 1 AND phone LIKE '237%'"
@@ -177,6 +184,7 @@ class RegisterIn(BaseModel):
     password: str | None = None
     full_name: str = ""
     email: str | None = None
+    referral_code: str | None = None
 
 
 class OtpRequestIn(BaseModel):
@@ -234,6 +242,8 @@ class PurchaseIn(BaseModel):
     phone: str
     idempotency_key: str | None = None
     promo_code: str | None = None
+    use_points: bool = False
+    friday_promo: bool = False
     # Custom-plan overrides: only honoured for packages with slug "pass-custom".
     custom_hours: int | None = None
     custom_data_gb: int | None = None
@@ -262,11 +272,35 @@ class EmailLoginIn(BaseModel):
     code: str = Field(min_length=6, max_length=6)
     phone: str | None = None
     full_name: str | None = None
+    referral_code: str | None = None
 
 
 class BindPhoneIn(BaseModel):
     phone: str
     code: str | None = None
+
+
+class WithdrawIn(BaseModel):
+    amount_xaf: int = Field(gt=0)
+
+
+class WithdrawalDecisionIn(BaseModel):
+    status: str  # PAID or REJECTED
+    note: str = ""
+
+
+class ReferralApplyIn(BaseModel):
+    code: str
+
+
+class CommunityClaimIn(BaseModel):
+    note: str = ""
+
+
+class FeedbackIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    speed_ok: bool | None = None
+    comment: str = ""
 
 
 class ProofUploadIn(BaseModel):
@@ -598,6 +632,9 @@ def payment_out(payment: Payment, lang: str) -> dict:
         "discount_xaf": payment.discount_xaf,
         "bulk_discount_xaf": ledger.get("bulk_discount_xaf", 0),
         "promo_discount_xaf": ledger.get("promo_discount_xaf", 0),
+        "points_discount_xaf": ledger.get("points_discount_xaf", 0),
+        "friday_discount_xaf": ledger.get("friday_discount_xaf", 0),
+        "margin_cap_percent": ledger.get("margin_cap_percent"),
         "status": payment.status,
         "phone": payment.phone,
         "created_at": payment.created_at.isoformat(),
@@ -655,8 +692,10 @@ def settle_payment(db: Session, payment: Payment, actor: User | None, verified_b
     payment.confirmed_at = now()
     payment.confirmed_by = verified_by
     payment.subscription_id = sub.id
+    reward = loyalty.first_deposit_reward(db, payment)
     payment.ledger = {
         **payment.ledger,
+        "referral_points": reward,
         "settlement": {"verified_by": verified_by, "at": now().isoformat(), "amount_xaf": payment.amount_xaf},
     }
     db.commit()
@@ -770,6 +809,152 @@ def list_packages(request: Request, db: Session = Depends(get_db)) -> list[dict]
     return [package_out(item, lang, db) for item in items]
 
 
+@app.get("/promotions/friday")
+def friday_promotion() -> dict:
+    """Friday-only rotating offer. The same offer is enforced at purchase."""
+    return promo_module.friday_offer()
+
+
+@app.get("/points/me")
+def my_points(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    cfg = loyalty.points_config(db)
+    code = loyalty.ensure_code(db, user)
+    rows = db.scalars(
+        select(LowePointsLedger).where(LowePointsLedger.user_id == user.id)
+        .order_by(LowePointsLedger.id.desc()).limit(20)
+    ).all()
+    return {
+        "balance": loyalty.balance(db, user.id),
+        "value_xaf": loyalty.balance(db, user.id) * cfg["xaf_per_point"],
+        "referral_code": code,
+        "referred_by": bool(user.referred_by_id),
+        "referred_sales": loyalty.referred_sales(db, user.id),
+        "can_withdraw": loyalty.withdrawable(db, user.id),
+        "config": cfg,
+        "ledger": [
+            {"points": r.points, "reason": r.reason, "created_at": r.created_at.isoformat()}
+            for r in rows
+        ],
+    }
+
+
+@app.post("/referral/apply")
+def apply_referral(body: ReferralApplyIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    ok = loyalty.apply_referral(db, user, body.code)
+    if not ok:
+        fail_from_system("referral_invalid", 400)
+    return {"applied": True, "referral_code": loyalty.ensure_code(db, user)}
+
+
+@app.get("/community/tasks")
+def community_tasks(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict]:
+    """Optional missions. Nothing here is required to use LoweVPN."""
+    code = loyalty.ensure_code(db, user)
+    references = db.scalars(
+        select(LowePointsLedger.reference).where(
+            LowePointsLedger.user_id == user.id,
+            LowePointsLedger.reference.like("community:%"),
+        )
+    ).all()
+    claimed = {value.split(":")[1] for value in references if value and ":" in value}
+    return community.tasks_for(language(request), claimed, code)
+
+
+@app.post("/community/tasks/{task_id}/claim")
+def claim_community_task(
+    task_id: str, body: CommunityClaimIn,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> dict:
+    task = community.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="community_task_not_found")
+    reference = f"community:{task_id}:{user.id}"
+    already = db.scalar(
+        select(LowePointsLedger.id).where(
+            LowePointsLedger.user_id == user.id,
+            LowePointsLedger.reference == reference,
+        )
+    )
+    if already:
+        raise HTTPException(status_code=409, detail="community_task_already_claimed")
+    balance = loyalty.add_points(db, user.id, task["points"], "community_task", reference)
+    audit(db, user, "community_task_claimed", task_id, {"note": body.note[:300]})
+    return {"claimed": True, "points": task["points"], "balance": balance}
+
+
+@app.post("/feedback")
+def submit_feedback(
+    body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> dict:
+    """A non-blocking 5-star/speed prompt. Rewarded once per account."""
+    reference = f"feedback:{user.id}"
+    already = db.scalar(
+        select(LowePointsLedger.id).where(
+            LowePointsLedger.user_id == user.id,
+            LowePointsLedger.reference == reference,
+        )
+    )
+    if already:
+        raise HTTPException(status_code=409, detail="feedback_already_recorded")
+    balance = loyalty.add_points(db, user.id, 5, "feedback", reference)
+    audit(db, user, "feedback_submitted", f"user:{user.id}", {
+        "stars": body.stars,
+        "speed_ok": body.speed_ok,
+        "comment": body.comment[:500],
+    })
+    return {"recorded": True, "points": 5, "balance": balance}
+
+
+@app.post("/points/withdraw")
+def withdraw_points(
+    body: WithdrawIn, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> dict:
+    cfg = loyalty.points_config(db)
+    if body.amount_xaf % cfg["min_withdrawal_xaf"] != 0:
+        fail_from_system("invalid_withdrawal_amount", 400)
+    if not loyalty.withdrawable(db, user.id):
+        fail_from_system("withdrawal_not_ready", 403)
+    points = int(body.amount_xaf // cfg["xaf_per_point"])
+    if points <= 0 or loyalty.balance(db, user.id) < points:
+        fail_from_system("insufficient_points", 400)
+    loyalty.add_points(db, user.id, -points, "withdrawal", f"amount:{body.amount_xaf}")
+    row = PointWithdrawal(user_id=user.id, points=points, amount_xaf=body.amount_xaf)
+    db.add(row)
+    db.commit()
+    audit(db, user, "points_withdrawal_requested", f"withdrawal:{row.id}", {"amount_xaf": body.amount_xaf})
+    return {"id": row.id, "points": points, "amount_xaf": body.amount_xaf, "status": row.status}
+
+
+@app.get("/admin/withdrawals")
+def admin_withdrawals(db: Session = Depends(get_db), actor: User = Depends(require_staff)) -> list[dict]:
+    rows = db.scalars(select(PointWithdrawal).order_by(PointWithdrawal.id.desc())).all()
+    return [{
+        "id": r.id, "user_id": r.user_id, "points": r.points,
+        "amount_xaf": r.amount_xaf, "status": r.status,
+        "note": r.note, "created_at": r.created_at.isoformat(),
+    } for r in rows]
+
+
+@app.post("/admin/withdrawals/{withdrawal_id}/decide")
+def decide_withdrawal(
+    withdrawal_id: int, body: WithdrawalDecisionIn,
+    db: Session = Depends(get_db), actor: User = Depends(require_roles("super_admin", "finance")),
+) -> dict:
+    row = db.get(PointWithdrawal, withdrawal_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="not_found")
+    if row.status != "PENDING" or body.status not in {"PAID", "REJECTED"}:
+        raise HTTPException(status_code=400, detail="invalid_decision")
+    row.status = body.status
+    row.note = body.note
+    row.processed_at = now()
+    if body.status == "REJECTED":
+        loyalty.add_points(db, row.user_id, row.points, "withdrawal_rejected", f"withdrawal:{row.id}")
+    db.commit()
+    audit(db, actor, "withdrawal_decided", f"withdrawal:{row.id}", {"status": body.status})
+    return {"id": row.id, "status": row.status}
+
+
 @app.get("/pricing-rules")
 def pricing_rules(db: Session = Depends(get_db)) -> dict:
     """Transparent rates used by the custom-plan builder. No auth required."""
@@ -833,7 +1018,7 @@ def approval_token(payment_id: int) -> str:
         {
             "purpose": "payment_approval",
             "payment_id": payment_id,
-            "exp": datetime.now(timezone.utc) + timedelta(days=7),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=3),
             "iat": datetime.now(timezone.utc),
         },
         settings.secret_key,
@@ -847,6 +1032,33 @@ def approval_url(payment_id: int) -> str:
     if not base.endswith("/api"):
         base += "/api"
     return f"{base}/admin/payments/approve/{approval_token(payment_id)}"
+
+
+def issue_approval_link(db: Session, payment: Payment, request: Request) -> tuple[str, dict | None]:
+    """Send the owner a fresh 3-minute link once per proof, or resend on demand."""
+    ledger = payment.ledger if isinstance(payment.ledger, dict) else {}
+    if ledger.get("approval_cancelled"):
+        raise HTTPException(status_code=409, detail="approval_cancelled")
+    url = approval_url(payment.id)
+    to = (settings.admin_notification_email or settings.admin_email or "").strip().lower()
+    receipt = None
+    if to:
+        receipt = emailer.queue_email(
+            db, None, to, "payment_approval",
+            emailer.approval_body(
+                payment.id, payment.amount_xaf, url, language(request), request_region(request),
+                "CNY" if ledger.get("currency") == "CNY" else "FCFA",
+            ),
+            region=request_region(request), language=language(request),
+            payment_id=payment.id, url=url,
+        )
+    payment.ledger = {
+        **ledger,
+        "approval_url": url,
+        "approval_sent_at": now().isoformat(),
+    }
+    db.commit()
+    return url, receipt
 
 
 def consume_otp(db: Session, identifier: str, code: str) -> bool:
@@ -897,6 +1109,8 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)) 
     )
     db.add(user)
     db.flush()
+    loyalty.ensure_code(db, user)
+    loyalty.apply_referral(db, user, body.referral_code)
 
     if email:
         code = create_otp(db, email)
@@ -1090,6 +1304,8 @@ def email_login(body: EmailLoginIn, request: Request, db: Session = Depends(get_
         )
         db.add(user)
         db.flush()
+        loyalty.ensure_code(db, user)
+        loyalty.apply_referral(db, user, body.referral_code)
     else:
         user.is_verified = True
         if not user.phone_bound and body.phone:
@@ -1408,6 +1624,15 @@ def upload_proof(
     }
     db.commit()
     audit(db, user, "payment_proof_uploaded", f"payment:{payment_id}", {"status": verification["status"]})
+    # The owner gets the short-lived confirmation link immediately, not only
+    # after manually opening the admin panel.
+    if payment.status == "PENDING" and not verification.get("auto_verified"):
+        ledger = payment.ledger if isinstance(payment.ledger, dict) else {}
+        if not ledger.get("approval_sent_at"):
+            try:
+                issue_approval_link(db, payment, request)
+            except HTTPException:
+                pass
 
     result = {
         "payment_id": payment_id,
@@ -1494,24 +1719,54 @@ def purchase(body: PurchaseIn, request: Request, db: Session = Depends(get_db), 
 
     base_price = quote_price(custom["hours"], custom["data_gb"], rules, custom["unlimited"]) if custom else package.price_xaf
     rule = bulk_discount_rule(db)
-    # The CM bulk discount and promo codes are FCFA-only; CNY QR orders are
-    # charged exactly at the published CNY package price.
+    # CM-only discounts: CNY QR orders stay at the published CNY price.
     bulk_discount = 0 if is_cn else bulk_discount_xaf(base_price, rule)
     promo = None
     promo_discount = 0
-    if body.promo_code and not is_cn:
-        promo = db.scalar(select(PromoCode).where(PromoCode.code == body.promo_code.strip().upper()))
-        if (
-            not promo or not promo.active
-            or (promo.expires_at and as_utc(promo.expires_at) < now())
-            or (promo.max_uses and promo.used_count >= promo.max_uses)
+    points_discount = 0
+    friday_discount = 0
+    welcome_discount = 0
+    friday_offer = {"active": False}
+    cfg = loyalty.points_config(db)
+    if not is_cn:
+        if body.promo_code:
+            promo = db.scalar(select(PromoCode).where(PromoCode.code == body.promo_code.strip().upper()))
+            if (
+                not promo or not promo.active
+                or (promo.expires_at and as_utc(promo.expires_at) < now())
+                or (promo.max_uses and promo.used_count >= promo.max_uses)
+            ):
+                fail(request, "promo_invalid")
+            promo_discount = min(promo.discount_xaf, base_price - bulk_discount)
+            promo.used_count += 1
+        if body.use_points:
+            points_discount = loyalty.points_discount(db, user.id, base_price)
+        if body.friday_promo:
+            friday_offer = promo_module.friday_offer()
+            if friday_offer.get("active"):
+                friday_discount = promo_module.friday_discount(base_price)
+        if user.referred_by_id and not db.scalar(
+            select(Payment.id).where(Payment.user_id == user.id, Payment.status == "SUCCESSFUL")
         ):
-            fail(request, "promo_invalid")
-        # Stacking is capped at the base price so the total can never be negative.
-        promo_discount = min(promo.discount_xaf, base_price - bulk_discount)
-        promo.used_count += 1
+            welcome_discount = int(base_price * cfg["welcome_percent"] / 100)
 
-    discount = bulk_discount + promo_discount
+        # Keep a real margin: all stacked discounts together cannot exceed the
+        # configured share. Promo codes and volume discounts are honoured first;
+        # discretionary loyalty/promo extras are trimmed before them.
+        cap = int(base_price * cfg["max_total_discount_percent"] / 100)
+        total = bulk_discount + promo_discount + points_discount + friday_discount + welcome_discount
+        if total > cap:
+            excess = total - cap
+            cut = min(excess, points_discount); points_discount -= cut; excess -= cut
+            cut = min(excess, friday_discount); friday_discount -= cut; excess -= cut
+            cut = min(excess, welcome_discount); welcome_discount -= cut; excess -= cut
+            cut = min(excess, promo_discount); promo_discount -= cut; excess -= cut
+            cut = min(excess, bulk_discount); bulk_discount -= cut
+
+    discount = bulk_discount + promo_discount + points_discount + friday_discount + welcome_discount
+    points_spent = int(points_discount // cfg["xaf_per_point"])
+    if points_spent:
+        loyalty.add_points(db, user.id, -points_spent, "package_discount", idempotency_key)
 
     ledger = {
         "events": [{"event": "created", "at": now().isoformat()}],
@@ -1520,6 +1775,12 @@ def purchase(body: PurchaseIn, request: Request, db: Session = Depends(get_db), 
         "discount_xaf": discount,
         "bulk_discount_xaf": bulk_discount,
         "promo_discount_xaf": promo_discount,
+        "points_discount_xaf": points_discount,
+        "friday_discount_xaf": friday_discount,
+        "welcome_discount_xaf": welcome_discount,
+        "points_spent": points_spent,
+        "margin_cap_percent": cfg["max_total_discount_percent"],
+        "friday_offer": friday_offer.get("id"),
         "bulk_rule": {"min_xaf": rule["min_xaf"], "percent": rule["percent"]},
     }
     if custom:
@@ -1832,23 +2093,68 @@ def send_approval_link(
     proof = db.scalar(select(PaymentProof).where(PaymentProof.payment_id == payment_id))
     if not proof:
         raise HTTPException(status_code=409, detail="proof_required")
+    url, receipt = issue_approval_link(db, payment, request)
     to = (settings.admin_notification_email or settings.admin_email or "").strip().lower()
-    url = approval_url(payment_id)
-    receipt = None
-    if to:
-        receipt = emailer.queue_email(
-            db, None, to, "payment_approval",
-            emailer.approval_body(
-                payment_id, payment.amount_xaf, url, language(request), request_region(request),
-                "CNY" if (payment.ledger or {}).get("currency") == "CNY" else "FCFA",
-            ),
-            region=request_region(request), language=language(request), payment_id=payment_id, url=url,
-        )
     audit(db, actor, "approval_link_sent", f"payment:{payment_id}", {"to": to or None})
     result = {"sent": bool(receipt and receipt["sent"]), "url": url}
     if receipt:
         result["email_delivery"] = receipt["status"]
     return result
+
+
+@app.post("/admin/payments/{payment_id}/cancel-approval")
+def cancel_approval(
+    payment_id: int, db: Session = Depends(get_db), actor: User = Depends(require_staff)
+) -> dict:
+    """Invalidate the emailed link immediately, e.g. when the receipt looks wrong."""
+    payment = db.get(Payment, payment_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail="not_found")
+    payment.ledger = {
+        **(payment.ledger or {}),
+        "approval_cancelled": True,
+        "approval_cancelled_at": now().isoformat(),
+    }
+    db.commit()
+    audit(db, actor, "approval_cancelled", f"payment:{payment_id}")
+    return {"cancelled": True}
+
+
+@app.post("/admin/payments/{payment_id}/revoke-vip")
+def revoke_vip(
+    payment_id: int, db: Session = Depends(get_db), actor: User = Depends(require_roles("super_admin", "finance"))
+) -> dict:
+    """Stop a mistaken confirmation: expire the VIP and remove its VPN peers."""
+    payment = db.get(Payment, payment_id)
+    if not payment or payment.status != "SUCCESSFUL":
+        raise HTTPException(status_code=409, detail="payment_not_successful")
+    ledger = payment.ledger if isinstance(payment.ledger, dict) else {}
+    sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
+    if sub:
+        accounts = db.scalars(
+            select(VpnAccount).where(VpnAccount.subscription_id == sub.id)
+        ).all()
+        for account in accounts:
+            try:
+                vpn_module.get_adapter(settings).revoke(settings, db, account.public_key)
+            except Exception:
+                pass  # node may be offline; the local subscription is still revoked
+            db.delete(account)
+        sub.status = "revoked"
+        sub.expires_at = now()
+    spent = int(ledger.get("points_spent", 0))
+    if spent:
+        loyalty.add_points(db, payment.user_id, spent, "refund_cancelled_payment", f"payment:{payment.id}")
+    payment.status = "REFUNDED"
+    payment.ledger = {
+        **ledger,
+        "events": ledger.get("events", []) + [{
+            "event": "vip_revoked", "by": actor.email or actor.phone, "at": now().isoformat(),
+        }],
+    }
+    db.commit()
+    audit(db, actor, "vip_revoked", f"payment:{payment_id}")
+    return {"revoked": True, "status": payment.status}
 
 
 @app.get("/admin/payments/approve/{token}")
@@ -1866,6 +2172,8 @@ def approve_payment_by_email(token: str, request: Request, db: Session = Depends
         raise HTTPException(status_code=404, detail="not_found")
     if payment.status != "PENDING":
         raise HTTPException(status_code=409, detail="already_settled")
+    if (payment.ledger or {}).get("approval_cancelled"):
+        fail(request, "approval_cancelled", 409)
     proof = db.scalar(select(PaymentProof).where(PaymentProof.payment_id == payment_id))
     if not proof:
         raise HTTPException(status_code=409, detail="proof_required")

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, LockKeyhole, Radio, Smartphone, MessageCircle, ShieldCheck } from 'lucide-react';
-import { api, type Package, type PublicSettings } from '../api';
+import { ArrowRight, CheckCircle2, LockKeyhole, Radio, Smartphone, MessageCircle, ShieldCheck, Star, Users } from 'lucide-react';
+import { api, type FridayOffer, type Package, type PublicSettings } from '../api';
 import { Brand } from '../components/Brand';
 import type { translator } from '../i18n';
 import type { Lang } from '../i18n';
 import type { ThemeName } from '../theme';
 import { nextLang, REGION_PROFILES, type RegionId } from '../regions';
-import { SUPPORT_WHATSAPP, whatsappUrl } from '../utils';
+import { LOWE_COMMUNITY_URL, SUPPORT_WHATSAPP, whatsappUrl } from '../utils';
 
 // The reference LoweVPN hero highlights its final word in seal red.
 function highlightLastWord(text: string) {
@@ -29,12 +29,28 @@ type Props = {
 export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Props) {
   const [packages, setPackages] = useState<Package[]>([]);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [friday, setFriday] = useState<FridayOffer | null>(null);
+  const [tick, setTick] = useState(0);
   const [error, setError] = useState('');
 
   useEffect(() => {
     api.get<Package[]>('/packages', false).then(setPackages).catch((e) => setError(e.message));
     api.get<PublicSettings>('/settings', false).then(setSettings).catch(() => undefined);
+    api.get<FridayOffer>('/promotions/friday', false)
+      .then((offer) => setFriday(offer.active ? offer : null)).catch(() => undefined);
   }, [lang]);
+
+  useEffect(() => {
+    if (!friday) return;
+    const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [friday]);
+
+  void tick; // re-render every second so the countdown moves
+  const secondsLeft = friday?.ends_at
+    ? Math.max(0, Math.floor((new Date(friday.ends_at).getTime() - Date.now()) / 1000))
+    : 0;
+  const countdown = `${String(Math.floor(secondsLeft / 3600)).padStart(2, '0')}:${String(Math.floor(secondsLeft % 3600 / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`;
 
   const profile = REGION_PROFILES[region];
   const supportNumber = settings?.support?.whatsapp || settings?.whatsapp_number || SUPPORT_WHATSAPP.primary;
@@ -84,6 +100,21 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
         </div>
       </section>
 
+      {friday && (
+        <section className="friday-banner" aria-label={t('fridayFlash')}>
+          <div className="friday-pulse" />
+          <div>
+            <p className="eyebrow">{t('fridayOnly')}</p>
+            <h2>{t('fridayFlash')} −{friday.discount_percent}%</h2>
+            <p className="muted">{t('fridayEnds')} · {friday.remaining} {t('fridayLeft')}</p>
+          </div>
+          <div className="friday-right">
+            <span className="friday-clock">{countdown}</span>
+            <Link className="primary-button" to="#packages">{t('seePackages')} <ArrowRight size={18} /></Link>
+          </div>
+        </section>
+      )}
+
       <section className="section" id="packages">
         <div className="section-head">
           <div>
@@ -103,7 +134,6 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
             </div>
           )}
         </div>
-        {isChina && <div className="notice">{t('cnPurchaseDisabled')}</div>}
         {error && <div className="notice error">{error}</div>}
         <div className="package-grid">
           {packages.map((pkg) => (
@@ -175,6 +205,23 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
             </details>
           ))}
         </div>
+      </section>
+
+      <section className="section community-section">
+        <div>
+          <p className="eyebrow"><Users size={15} /> {t('communityTitle')}</p>
+          <h2>{t('communityTitle')}</h2>
+          <p className="muted">{t('communityBody')}</p>
+          <div className="community-actions">
+            <a className="primary-button" href={LOWE_COMMUNITY_URL} target="_blank" rel="noreferrer">
+              <MessageCircle size={17} /> {t('communityOpen')} <ArrowRight size={17} />
+            </a>
+            <span className="community-hint"><Star size={15} /> {t('feedbackTitle')}</span>
+          </div>
+        </div>
+        <a className="community-qr" href={LOWE_COMMUNITY_URL} target="_blank" rel="noreferrer">
+          <img src="/community/whatsapp.jpg" alt={t('communityQrAlt')} />
+        </a>
       </section>
 
       <footer className="landing-footer">

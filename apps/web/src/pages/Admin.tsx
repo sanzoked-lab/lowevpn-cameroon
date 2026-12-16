@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Users, Package as PackageIcon, CreditCard, Server, Settings as SettingsIcon, FileText, Shield, LifeBuoy, Tag, Download, Trash2, Eye } from 'lucide-react';
+import { CheckCircle2, Users, Package as PackageIcon, CreditCard, Server, Settings as SettingsIcon, FileText, Shield, LifeBuoy, Tag, Download, Trash2, Eye, Gift } from 'lucide-react';
 import { api, type Payment } from '../api';
 import { formatDate } from '../utils';
 import type { translator } from '../i18n';
 import type { Lang } from '../i18n';
 
 type Props = { t: ReturnType<typeof translator>; lang: Lang };
-type Tab = 'overview' | 'customers' | 'packages' | 'payments' | 'servers' | 'settings' | 'finance' | 'audit' | 'staff' | 'support' | 'promos';
+type Tab = 'overview' | 'customers' | 'packages' | 'payments' | 'servers' | 'settings' | 'finance' | 'audit' | 'staff' | 'support' | 'promos' | 'withdrawals';
 
 type Overview = {
   customers: number; active_subscriptions: number; data_sold_gb: number; bandwidth_bytes: number;
@@ -30,6 +30,7 @@ export function AdminPage({ t, lang }: Props) {
   const [staff, setStaff] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [promos, setPromos] = useState<any[]>([]);
+  const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [promoCode, setPromoCode] = useState('');
   const [promoDiscount, setPromoDiscount] = useState(500);
   const [error, setError] = useState('');
@@ -48,6 +49,7 @@ export function AdminPage({ t, lang }: Props) {
       if (tab === 'staff') setStaff(await api.get('/admin/staff'));
       if (tab === 'support') setTickets(await api.get('/admin/support/tickets'));
       if (tab === 'promos') setPromos(await api.get('/admin/promo-codes'));
+      if (tab === 'withdrawals') setWithdrawals(await api.get('/admin/withdrawals'));
       if (tab === 'settings') {
         const [value, value2, deposits] = await Promise.all([
           api.get<{ value: { value?: string } }>('/admin/settings/whatsapp_number'),
@@ -164,6 +166,7 @@ export function AdminPage({ t, lang }: Props) {
     ['servers', <><Server size={16} /> {t('servers')}</>],
     ['support', <><LifeBuoy size={16} /> {t('support')}</>],
     ['promos', <><Tag size={16} /> {t('promoCodes')}</>],
+    ['withdrawals', <><Gift size={16} /> {t('withdrawals')}</>],
     ['staff', <><Shield size={16} /> {t('staff')}</>],
     ['audit', <><FileText size={16} /> {t('audit')}</>],
     ['settings', <><SettingsIcon size={16} /> {t('settings')}</>],
@@ -260,7 +263,49 @@ export function AdminPage({ t, lang }: Props) {
                           setApprovalUrl(r.url);
                           setSaved(`${t('approvalReady')} · ${r.email_delivery === 'sent' ? t('approvalEmailSent') : t('approvalEmailOffline')}`);
                         } catch (e: any) { setError(e.message); }
-                      }}>{t('requestApproval')}</button>
+                      }}>{t('requestApproval')}</button>{' '}
+                    <button className="ghost-button tiny" onClick={async () => {
+                      try {
+                        await api.post(`/admin/payments/${p.id}/cancel-approval`);
+                        setSaved(t('cancelApproval') + ' ✓');
+                      } catch (e: any) { setError(e.message); }
+                    }}>{t('cancelApproval')}</button>
+                  </>
+                )}
+                  {p.status === 'SUCCESSFUL' && (
+                    <button className="ghost-button tiny" onClick={async () => {
+                      if (!window.confirm(`${t('revokeVip')} #${p.id}?`)) return;
+                      try {
+                        await api.post(`/admin/payments/${p.id}/revoke-vip`);
+                        setSaved(t('revokeVip') + ' ✓');
+                        await load();
+                      } catch (e: any) { setError(e.message); }
+                    }}>{t('revokeVip')}</button>
+                  )}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+
+      {tab === 'withdrawals' && (
+        <section className="panel">
+          <table className="data-table">
+            <thead><tr><th>#</th><th>User</th><th>{t('pointsBalance')}</th><th>FCFA</th><th>{t('colStatus')}</th><th></th></tr></thead>
+            <tbody>{withdrawals.map((w) => (
+              <tr key={w.id}>
+                <td>{w.id}</td><td>#{w.user_id}</td><td>{w.points}</td><td>{w.amount_xaf.toLocaleString()}</td>
+                <td>{w.status}</td>
+                <td>{w.status === 'PENDING' && (
+                  <>
+                    <button className="primary-button tiny" onClick={async () => {
+                      await api.post(`/admin/withdrawals/${w.id}/decide`, { status: 'PAID' });
+                      await load();
+                    }}>{t('paid')}</button>{' '}
+                    <button className="ghost-button tiny" onClick={async () => {
+                      await api.post(`/admin/withdrawals/${w.id}/decide`, { status: 'REJECTED' });
+                      await load();
+                    }}>{t('rejected')}</button>
                   </>
                 )}</td>
               </tr>

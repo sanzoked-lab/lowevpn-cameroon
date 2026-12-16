@@ -23,12 +23,18 @@ credentials/
 node_modules/
 # build artifacts
 dist/
+dist-new/
 *.buildlog/
+# local test/run caches
+.venv/
+.pytest_cache/
+.vtmp*/
+.vitest-tmp/
+vite.config.ts.timestamp-*.mjs
+*.tsbuildinfo
 # docker
 .dockerinit
 # linux
 *.swp
 # vpn node
 deploy/vpn-node/*.env
-
-*.tsbuildinfo
