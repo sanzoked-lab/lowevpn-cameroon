@@ -1,0 +1,32 @@
+# sensitive files never tracked
+.env
+.env.example
+*.key
+*.pem
+*.crt
+*.csr
+*.db
+*.sqlite
+*.sqlite3
+*.pyc
+__pycache__/
+*.tar.gz
+*.zip
+*.tar
+secrets/
+credentials/
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+# node modules
+node_modules/
+# build artifacts
+dist/
+*.buildlog/
+# docker
+.dockerinit
+# linux
+*.swp
+# vpn node
+deploy/vpn-node/*.env

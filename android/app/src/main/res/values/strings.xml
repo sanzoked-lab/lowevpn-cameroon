@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LoweVPN Cameroon</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disclaimer">A real tunnel requires a configured LoweVPN node and the WireGuard/AmneziaWG data-plane integration. This build will not report CONNECTED without server verification.</string>
+    <string name="phone_hint">+237 phone number</string>
+    <string name="password_hint">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="status_label">Status: not connected</string>
+    <string name="api_base">https://api.lowevpn.example</string>
+</resources>

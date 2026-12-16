@@ -1,0 +1,19 @@
+{
+  "name": "LOWEVPN CAMEROON",
+  "short_name": "LOWEVPN",
+  "description": "LoweVPN Cameroon customer portal — data packages, payments and VPN configuration.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050B18",
+  "theme_color": "#050B18",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "./brand/lowe-mascot.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
