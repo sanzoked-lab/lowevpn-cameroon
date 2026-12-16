@@ -411,6 +411,49 @@ textarea { font: 12px/1.55 "JetBrains Mono", monospace; resize: vertical; }
 .traffic-row span { color: var(--muted); }
 .traffic-bar { height: 6px; border-radius: 999px; background: rgba(255,255,255,.07); overflow: hidden; }
 .traffic-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--gold)); }
+
+/* ---------- data quota card ---------- */
+.quota-card {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px; align-items: center; padding: 20px 22px 15px;
+  border-radius: 22px; border: 1px solid var(--border);
+  background: linear-gradient(135deg, rgba(217,73,63,.13), var(--panel-solid) 62%);
+  box-shadow: var(--shadow-card); overflow: hidden;
+}
+.quota-card::after {
+  content: ''; position: absolute; right: -12%; bottom: -70%; width: 230px; height: 230px;
+  border-radius: 50%; background: radial-gradient(circle, rgba(217,163,76,.12), transparent 66%);
+  pointer-events: none;
+}
+.quota-card.expired { border-color: rgba(217,73,63,.55); }
+.quota-main { position: relative; z-index: 1; min-width: 0; }
+.quota-main .eyebrow { margin: 0 0 6px; }
+.quota-value { display: block; font: 800 clamp(32px, 8vw, 46px)/1 var(--font-mono); letter-spacing: -.04em; }
+.quota-card.expired .quota-value { color: var(--accent); }
+.quota-sub { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.quota-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 13px; font-size: 12px; color: var(--muted); }
+.quota-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.quota-countdown strong { color: var(--gold); font-family: var(--font-mono); }
+.quota-alert { color: var(--accent); font-weight: 700; }
+.quota-main .primary-button.small { margin-top: 12px; }
+.quota-side { position: relative; z-index: 1; width: 112px; height: 112px; display: grid; place-items: center; }
+.quota-ring-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.quota-ring-track, .quota-ring-progress { fill: none; stroke-width: 8; }
+.quota-ring-track { stroke: rgba(255,255,255,.09); }
+.quota-ring-progress {
+  stroke: var(--gold); stroke-linecap: round;
+  transition: stroke-dashoffset var(--motion-gesture) var(--ease-out);
+}
+.quota-ring-center { display: grid; text-align: center; gap: 2px; }
+.quota-ring-center strong { font: 800 22px/1 var(--font-mono); }
+.quota-ring-center span { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.quota-note {
+  grid-column: 1 / -1; position: relative; z-index: 1; margin: 0; padding-top: 12px;
+  border-top: 1px solid var(--border); font-size: 11px; line-height: 1.5; color: var(--muted);
+}
+[data-theme='brand'] .quota-card { background: linear-gradient(135deg, rgba(217,73,63,.08), #FFFDF8 62%); }
+[data-theme='brand'] .quota-ring-track { stroke: rgba(41,39,37,.10); }
+
 .mode-pill { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 7px 12px; border-radius: 10px; background: rgba(217,73,63,.12); border: 1px solid rgba(217,73,63,.3); font-size: 13px; font-weight: 700; }
 .mode-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .detect-row { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 14px; }
@@ -708,5 +751,10 @@ textarea { font: 12px/1.55 "JetBrains Mono", monospace; resize: vertical; }
   .lowe-helper { right: 12px; bottom: 78px; }
   .lowe-helper-launch span { display: none; }
   .lowe-helper-panel { max-height: calc(100vh - 170px); }
+  .quota-card { gap: 12px; padding: 18px 16px 14px; }
+  .quota-value { font-size: 34px; }
+  .quota-side { width: 92px; height: 92px; }
+  .quota-ring-center strong { font-size: 18px; }
+  .quota-meta { gap: 6px 12px; }
 }
 

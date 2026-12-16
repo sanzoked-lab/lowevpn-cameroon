@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
-  Activity, ArrowDown, ArrowUp, BarChart3, CheckCircle2, CreditCard, Download, Gauge, Gift, Globe2,
-  Power, RefreshCw, Route, Smartphone, Trash2, WifiOff,
+  Activity, AlertCircle, ArrowDown, ArrowUp, BarChart3, CalendarClock, CheckCircle2, CreditCard,
+  Download, Gauge, Gift, Globe2, Power, RefreshCw, Route, Smartphone, Trash2, WifiOff,
 } from 'lucide-react';
 import { api, type FridayOffer, type Package, type Payment, type PointsMe, type PricingRules, type PublicSettings, type Quote, type Subscription } from '../api';
 import { statusLabel } from '../i18n';
@@ -139,6 +139,8 @@ export function DashboardPage({ t, lang }: Props) {
         )}
       </section>
 
+      <DataQuotaCard sub={sub ?? null} t={t} lang={lang} />
+
       <div className="dash-grid">
         <DashTile icon={Gauge} title={t('tileSpeed')}>
           <div className="speed-row">
@@ -229,6 +231,90 @@ function DashTile({ icon: Icon, title, trailing, children }: {
       </div>
       <div className="dash-tile-body">{children}</div>
     </article>
+  );
+}
+
+/** Prominent, honest quota readout: server-measured VPN bytes and real expiry. */
+function DataQuotaCard({ sub, t, lang }: {
+  sub: Subscription | null; t: ReturnType<typeof translator>; lang: Lang;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((value) => value + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const number = new Intl.NumberFormat(
+    lang === 'fr' ? 'fr-FR' : lang === 'zh' ? 'zh-CN' : 'en-US',
+    { maximumFractionDigits: 2 },
+  );
+
+  if (!sub) {
+    return (
+      <section className="quota-card empty" aria-label={t('dataQuota')}>
+        <div className="quota-main">
+          <p className="eyebrow">{t('dataQuota')}</p>
+          <strong className="quota-value">—</strong>
+          <p className="quota-sub">{t('noSubscription')}</p>
+        </div>
+        <Link className="primary-button small" to="/packages">{t('seePackages')}</Link>
+        <p className="quota-note">{t('quotaNote')}</p>
+      </section>
+    );
+  }
+
+  const isActive = sub.status === 'active' && new Date(sub.expires_at).getTime() > Date.now();
+  const usedPct = sub.unlimited ? 0 : Math.min(100, Math.round((sub.data_used_gb / Math.max(sub.data_total_gb, 0.001)) * 100));
+  const remaining = sub.unlimited ? t('unlimited') : `${number.format(sub.data_remaining_gb ?? 0)} GB`;
+  const diff = new Date(sub.expires_at).getTime() - Date.now();
+  let countdown = '';
+  if (diff > 0) {
+    const days = Math.floor(diff / 86_400_000);
+    const hours = Math.floor((diff % 86_400_000) / 3_600_000);
+    const minutes = Math.floor((diff % 3_600_000) / 60_000);
+    countdown = days > 0
+      ? `${days}${t('dayShort')} ${hours}${t('hourShort')}`
+      : hours > 0
+        ? `${hours}${t('hourShort')} ${minutes}${t('minuteShort')}`
+        : `${Math.max(1, minutes)}${t('minuteShort')}`;
+  }
+  const ring = 2 * Math.PI * 46;
+
+  return (
+    <section className={`quota-card${isActive ? '' : ' expired'}`} aria-label={t('dataQuota')}>
+      <div className="quota-main">
+        <p className="eyebrow">{t('dataQuota')}</p>
+        <strong className="quota-value">{remaining}</strong>
+        <p className="quota-sub">
+          {sub.unlimited
+            ? `${t('unlimited')} · ${t('fairUseShort')}`
+            : `${number.format(sub.data_remaining_gb ?? 0)} ${t('ofTotal')} ${number.format(sub.data_total_gb)} GB · ${number.format(sub.data_used_gb)} GB ${t('quotaUsed')}`}
+        </p>
+        <div className="quota-meta">
+          <span><CalendarClock size={14} /> {t('expires')} {formatDate(sub.expires_at, lang)}</span>
+          {countdown && <span className="quota-countdown">{t('expiresIn')} <strong>{countdown}</strong></span>}
+          {!isActive && <span className="quota-alert"><AlertCircle size={14} /> {t('planExpired')}</span>}
+        </div>
+        {!isActive && <Link className="primary-button small" to="/packages">{t('renew')}</Link>}
+      </div>
+      <div className="quota-side" title={t('quotaUsed')}>
+        <svg className="quota-ring-svg" viewBox="0 0 112 112" aria-hidden="true">
+          <circle className="quota-ring-track" cx="56" cy="56" r="46" />
+          <circle
+            className="quota-ring-progress"
+            cx="56" cy="56" r="46"
+            strokeDasharray={ring}
+            strokeDashoffset={ring * (1 - usedPct / 100)}
+            transform="rotate(-90 56 56)"
+          />
+        </svg>
+        <div className="quota-ring-center">
+          <strong>{sub.unlimited ? '∞' : `${usedPct}%`}</strong>
+          <span>{t('quotaUsed')}</span>
+        </div>
+      </div>
+      <p className="quota-note">{t('quotaNote')}</p>
+    </section>
   );
 }
 

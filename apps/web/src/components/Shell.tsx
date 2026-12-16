@@ -35,13 +35,26 @@ export function Shell({ children, t, lang, region = 'cm', setLang, theme, setThe
   const navigate = useNavigate();
   const supportNumber = whatsapp || SUPPORT_WHATSAPP.primary;
   const supportNumber2 = whatsapp2 || SUPPORT_WHATSAPP.secondary;
-  const [plan, setPlan] = useState<{ name: string; active: boolean; expires_at: string } | null>(null);
+  const [plan, setPlan] = useState<{
+    name: string; active: boolean; expires_at: string; remaining: number | null; unlimited: boolean;
+  } | null>(null);
 
   useEffect(() => {
-    api.get<{ subscription: { package: string; status: string; expires_at: string } | null }>('/dashboard')
+    api.get<{
+      subscription: {
+        package: string; status: string; expires_at: string;
+        data_remaining_gb?: number | null; unlimited?: boolean;
+      } | null;
+    }>('/dashboard')
       .then((d) => {
         const s = d.subscription;
-        setPlan(s ? { name: s.package, active: s.status === 'active' && new Date(s.expires_at).getTime() > Date.now(), expires_at: s.expires_at } : null);
+        setPlan(s ? {
+          name: s.package,
+          active: s.status === 'active' && new Date(s.expires_at).getTime() > Date.now(),
+          expires_at: s.expires_at,
+          remaining: s.data_remaining_gb ?? null,
+          unlimited: Boolean(s.unlimited),
+        } : null);
       })
       .catch(() => undefined);
   }, [lang]);
@@ -59,7 +72,9 @@ export function Shell({ children, t, lang, region = 'cm', setLang, theme, setThe
     { to: '/settings', icon: Settings, label: t('settings') },
   ];
 
-  const planLabel = plan?.active ? plan.name : t('noSubscription');
+  const planLabel = plan?.active
+    ? `${plan.name}${plan.unlimited ? '' : ` · ${plan.remaining ?? 0} GB`}`
+    : t('noSubscription');
 
   return (
     <div className="app-shell">
