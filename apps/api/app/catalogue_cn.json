@@ -1,0 +1,11 @@
+{
+  "note": "Display-only China price configuration. Replace with operator-approved prices and connect WeChat Pay / Alipay before enabling payments.",
+  "packages": [
+    {"slug":"cn-data-5gb","name_zh":"5 GB 月包","name_en":"5 GB monthly","description_zh":"日常轻量使用。","description_en":"Light everyday use.","data_gb":5,"price_cny":29,"duration_days":30,"duration_hours":0,"unlimited":false,"device_limit":3,"active":true,"promotional":false},
+    {"slug":"cn-data-10gb","name_zh":"10 GB 月包","name_en":"10 GB monthly","description_zh":"适合日常浏览与社交。","description_en":"Browsing and messaging.","data_gb":10,"price_cny":49,"duration_days":30,"duration_hours":0,"unlimited":false,"device_limit":3,"active":true,"promotional":false},
+    {"slug":"cn-data-20gb","name_zh":"20 GB 月包","name_en":"20 GB monthly","description_zh":"适合学习和视频。","description_en":"Study and video.","data_gb":20,"price_cny":89,"duration_days":30,"duration_hours":0,"unlimited":false,"device_limit":3,"active":true,"promotional":false},
+    {"slug":"cn-pass-1d","name_zh":"1 日通行","name_en":"1-day pass","description_zh":"短期访问，3 GB。","description_en":"Short access, 3 GB.","data_gb":3,"price_cny":9,"duration_days":1,"duration_hours":0,"unlimited":false,"device_limit":1,"active":true,"promotional":false},
+    {"slug":"cn-pass-7d","name_zh":"7 日通行","name_en":"7-day pass","description_zh":"一周访问，10 GB。","description_en":"One week, 10 GB.","data_gb":10,"price_cny":39,"duration_days":7,"duration_hours":0,"unlimited":false,"device_limit":1,"active":true,"promotional":false},
+    {"slug":"cn-unlim-1d","name_zh":"不限量 1 日","name_en":"Unlimited 1 day","description_zh":"24 小时不限流量，合理使用。","description_en":"24 hours, no data cap, fair use.","data_gb":0,"price_cny":19,"duration_days":1,"duration_hours":0,"unlimited":true,"device_limit":1,"active":true,"promotional":false}
+  ]
+}
