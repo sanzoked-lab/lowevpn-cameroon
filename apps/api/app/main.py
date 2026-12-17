@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import ai_bot, community, emailer, loyalty, notifications, payments, proof as proof_module, promo as promo_module, vpn as vpn_module
-from .config import settings
+from .config import is_retired_demo_password, settings
 from .db import Base, engine, get_db
 from .i18n import lang_of, t
 from .models import (
@@ -99,6 +99,7 @@ async def rate_limit(request: Request, call_next):
 
 @app.on_event("startup")
 def startup() -> None:
+    settings.validate_auth_startup()
     if settings.auto_create_tables:
         Base.metadata.create_all(bind=engine)
         # Lightweight additive migration for existing SQLite databases.
@@ -772,8 +773,8 @@ def public_settings(request: Request) -> dict:
         "whatsapp_number": value or settings.whatsapp_number or None,
         "whatsapp_number_2": value2 or settings.whatsapp_number_2 or None,
         "vpn_mode": settings.vpn_mode,
-        "dev_mode": settings.app_env != "production",
-        "dev_otp": settings.dev_otp,
+        "dev_mode": settings.is_local,
+        "dev_otp": settings.expose_dev_otp,
         "bulk_discount": {k: bulk_rule[k] for k in ("min_xaf", "percent", "enabled")},
         "deposit_numbers": {k: deposit_value.get(k, "") for k in ("mtn_momo", "orange_money", "note")},
         "proof_required": True,
@@ -1128,7 +1129,7 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)) 
         "user_id": user.id, "phone": phone, "email": email,
         "verification_required": True, "email_delivery": delivery,
     }
-    if settings.dev_otp and not settings.is_production:
+    if settings.expose_dev_otp:
         result["dev_otp"] = code
     return result
 
@@ -1143,7 +1144,7 @@ def request_otp(body: OtpRequestIn, db: Session = Depends(get_db)) -> dict:
             raise HTTPException(status_code=400, detail="invalid_cameroon_phone")
     code = create_otp(db, identifier)
     result = {"sent": True}
-    if settings.dev_otp and not settings.is_production:
+    if settings.expose_dev_otp:
         result["dev_otp"] = code
     return result
 
@@ -1229,9 +1230,10 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> dic
                 phone = identifier
         if user is None:
             user = db.scalar(select(User).where(User.phone == phone))
-    if not user or not verify_password(body.password, user.password_hash):
+    if (not user or (user.role in STAFF_ROLES and is_retired_demo_password(body.password))
+            or not verify_password(body.password, user.password_hash)):
         fail(request, "invalid_credentials", 401)
-    if not user.is_verified and not settings.is_production:
+    if not user.is_verified and settings.is_local:
         user.is_verified = True
         db.commit()
     if not user.is_active:
@@ -1268,7 +1270,7 @@ def email_request_code(body: EmailRequestIn, request: Request, db: Session = Dep
         "sent": True, "email": email, "known_account": bool(user),
         "email_delivery": receipt["status"],
     }
-    if settings.dev_otp and not settings.is_production:
+    if settings.expose_dev_otp:
         result["dev_otp"] = code
     return result
 

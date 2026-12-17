@@ -25,18 +25,18 @@ See `README.md`. SQLite is the default so the stack runs with no external servic
 
 ## Environment
 
-Copy `.env.example` to `.env` and fill it. In production:
+Supply settings through the hosting provider’s environment or an untracked `.env` for local work. For staging and production:
 
-- `APP_ENV=production`
+- `APP_ENV=staging` or `APP_ENV=production`; do not use development mode on shared hosts
 - `SECRET_KEY` from a vault, never in Git
 - `DATABASE_URL=postgresql+psycopg://...`
 - `AUTO_CREATE_TABLES=false`; run `alembic upgrade head` explicitly
 - `DEV_OTP=false`
 - `VPN_MODE=node-api` with a real `VPN_NODE_API_URL` and token
 - Payment provider credentials from the merchant accounts
-- `ADMIN_PHONE` / `ADMIN_PASSWORD` set before first boot; remove the dev admin afterwards
+- Set a unique `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `ADMIN_PHONE` to bootstrap a staff account. No demo account is created.
 
-`docker-compose.yml` plus the two Dockerfiles provide a staging topology. They are not a substitute for TLS termination, backups, and monitoring.
+`docker-compose.yml` is for localhost only. Shared deployments must use TLS, backups, and monitoring. Before deploying, rotate any reused staff password or signing key in the host’s secret settings and restart all replicas. Rotating the signing key ends existing sessions, so users will need to sign in again. The migration inactivates the retired demo staff account without deleting audit data; older Git commits may still contain the old demo values.
 
 ## VPN node bootstrap
 

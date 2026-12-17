@@ -37,9 +37,9 @@ Requires Python 3.13+, Node 22+, npm.
 cd apps/api
 python -m venv .venv
 ./.venv/Scripts/python.exe -m pip install -r requirements.txt
-APP_ENV=dev SECRET_KEY=local-dev DATABASE_URL=sqlite:///./lowevpn.db \
-AUTO_CREATE_TABLES=true DEV_OTP=true ADMIN_PHONE=+8616670919265 ADMIN_PASSWORD=lowe \
-VPN_MODE=disabled ./.venv/Scripts/python.exe -m uvicorn app.main:app --port 8000
+# Local only: set APP_ENV=dev and VPN_MODE=disabled in apps/api/.env,
+# then start the API. Set DEV_OTP=true only for explicit local testing.
+./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # Terminal 2 — Web
 cd apps/web
@@ -49,7 +49,7 @@ npm run dev
 
 Open `http://localhost:5173`. The frontend proxies `/api` to port 8000.
 
-Dev admin: `+8616670919265` / `lowe`, stored locally in the gitignored `apps/api/.env` and the local dev database. The login form accepts this short staff password; customer registration and password resets still require 8+ characters. Customer accounts remain strictly `+237`; the API accepts this non-Cameroon identifier only when it exactly matches an existing staff account. Change these before any shared deployment.
+There is no built-in staff login. For local testing, set a unique `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_PHONE` in the untracked `apps/api/.env` before starting the API.
 
 ## Verification commands
 

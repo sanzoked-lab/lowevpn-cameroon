@@ -4,11 +4,11 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import settings
+from .config import is_retired_demo_identity, settings
 from .loyalty import DEFAULT_CONFIG as POINTS_CONFIG, ensure_code
 from .models import Package, SystemSetting, User
 from .regions import cn_catalogue, profile_for
-from .security import hash_password, normalize_phone, verify_password
+from .security import STAFF_ROLES, hash_password, normalize_phone, verify_password
 
 CATALOGUE_PATH = Path(__file__).with_name("catalogue.json")
 
@@ -70,9 +70,11 @@ def seed_database(db: Session) -> None:
     # password is stored as a bcrypt hash, never in source or the source zip.
     admin_email = (settings.admin_email or "").strip().lower()
     password = settings.admin_password
-    if not admin_email and not settings.is_production:
-        admin_email = "owner@lowevpn.local"
-        password = password or "Admin123!"
+    # Inactivate only the retired demo staff identity, leaving audit rows intact.
+    # Existing access tokens stop working because authentication checks is_active.
+    for staff in db.scalars(select(User).where(User.role.in_(STAFF_ROLES))):
+        if staff.is_active and is_retired_demo_identity(staff.email):
+            staff.is_active = False
     if admin_email and password:
         admin = db.scalar(select(User).where(User.email == admin_email))
         if admin is None:
@@ -82,8 +84,10 @@ def seed_database(db: Session) -> None:
             except ValueError:
                 normalized = phone
             if db.scalar(select(User).where(User.phone == normalized)):
-                # Legacy admin row: migrate it to email login.
+                # Never take over a customer or reactivate the retired demo user.
                 admin = db.scalar(select(User).where(User.phone == normalized))
+                if admin.role not in STAFF_ROLES or is_retired_demo_identity(admin.email):
+                    raise RuntimeError("ADMIN_PHONE already belongs to another account; configure a unique phone")
                 admin.email = admin_email
                 admin.password_hash = hash_password(password)
                 admin.is_verified = True

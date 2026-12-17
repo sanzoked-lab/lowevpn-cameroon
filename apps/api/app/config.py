@@ -1,4 +1,22 @@
+from hashlib import sha256
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Compare fingerprints only; do not restore the published demo values.
+_RETIRED_DEMO_EMAIL = "dc3fafd9257f8d43eae808fad0dc2e74d27e8bff062538af8be9b7b2419655d4"
+_RETIRED_DEMO_PASSWORDS = {
+    "3921f27b71c63787339bfe869833d9c216698a7faa9984c12860415d295f5184",
+    "3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155d45aa121",
+}
+
+
+def is_retired_demo_identity(email: str | None) -> bool:
+    return sha256((email or "").strip().lower().encode()).hexdigest() == _RETIRED_DEMO_EMAIL
+
+
+def is_retired_demo_password(password: str) -> bool:
+    return sha256(password.encode()).hexdigest() in _RETIRED_DEMO_PASSWORDS
 
 
 class Settings(BaseSettings):
@@ -6,7 +24,7 @@ class Settings(BaseSettings):
     secret_key: str = "dev-only-secret-change-me"
     database_url: str = "sqlite:///./lowevpn.db"
     auto_create_tables: bool = True
-    dev_otp: bool = True
+    dev_otp: bool = False
     admin_phone: str = ""
     admin_password: str = ""
     # Owner login is email-based. Credentials live in .env, never in source.
@@ -84,7 +102,25 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        return self.app_env.lower() in {"prod", "production"}
+        return self.app_env.strip().lower() in {"prod", "production"}
+
+    @property
+    def is_local(self) -> bool:
+        return self.app_env.strip().lower() in {"dev", "development", "test"}
+
+    @property
+    def expose_dev_otp(self) -> bool:
+        return self.is_local and self.dev_otp
+
+    def validate_auth_startup(self) -> None:
+        if not self.is_local and (self.dev_otp or len(self.secret_key.strip()) < 32):
+            raise RuntimeError("Shared deployments require DEV_OTP=false and a unique SECRET_KEY (at least 32 characters)")
+        if is_retired_demo_identity(self.admin_email) or (
+            self.admin_password and is_retired_demo_password(self.admin_password)
+        ):
+            raise RuntimeError("Retired demo staff credentials are not permitted")
+        if bool(self.admin_email.strip()) != bool(self.admin_password):
+            raise RuntimeError("Set both ADMIN_EMAIL and ADMIN_PASSWORD, or leave both unset")
 
 
 settings = Settings()

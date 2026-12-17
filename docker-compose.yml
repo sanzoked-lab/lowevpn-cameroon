@@ -6,9 +6,10 @@ services:
       SECRET_KEY: local-dev-secret-change-me
       DATABASE_URL: sqlite:///./data/lowevpn.db
       AUTO_CREATE_TABLES: "true"
-      DEV_OTP: "true"
-      ADMIN_PHONE: "+237600000000"
-      ADMIN_PASSWORD: "Admin123!"
+      DEV_OTP: "false"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
       VPN_MODE: disabled
     volumes:
       - api-data:/app/data
@@ -16,7 +17,7 @@ services:
   web:
     build: ./apps/web
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     depends_on:
       - api
 
