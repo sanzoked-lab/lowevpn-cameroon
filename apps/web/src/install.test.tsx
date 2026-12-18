@@ -18,6 +18,10 @@ describe('install page', () => {
     expect(store.getAttribute('href')).toContain('apps.apple.com');
     expect(screen.getByText('installIosNote')).toBeTruthy();
     expect(screen.getByText('installDataNote')).toBeTruthy();
+    // QR step: renders a scannable QR of this install page and a copy control.
+    expect(screen.getByText('installQrTitle')).toBeTruthy();
+    expect(screen.getByText('installQrBody')).toBeTruthy();
+    expect(screen.getByText('installQrCopy')).toBeTruthy();
   });
 
   it('links to Google Play on Android and exposes the one-tap install event', async () => {

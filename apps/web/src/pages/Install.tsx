@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Apple, Download, ExternalLink, Info, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
+import { Apple, Check, Copy, Download, ExternalLink, Info, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Brand } from '../components/Brand';
 import type { translator, Lang } from '../i18n';
 import { nextLang, type RegionId } from '../regions';
@@ -25,10 +26,19 @@ function detectPlatform(): 'ios' | 'android' | 'other' {
   return 'other';
 }
 
+function installPageUrl(): string {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  return url.toString();
+}
+
 export function InstallPage({ t, lang, region, setLang }: Props) {
   const [platform, setPlatform] = useState<'ios' | 'android' | 'other'>('other');
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const qrValue = useMemo(installPageUrl, []);
 
   useEffect(() => { setPlatform(detectPlatform()); }, []);
 
@@ -49,6 +59,21 @@ export function InstallPage({ t, lang, region, setLang }: Props) {
     const choice = await promptEvent.userChoice;
     if (choice.outcome === 'accepted') setInstalled(true);
     setPromptEvent(null);
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(qrValue);
+    } catch {
+      const input = document.createElement('textarea');
+      input.value = qrValue;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   }
 
   const wireguardUrl = platform === 'ios' ? WIREGUARD_IOS : WIREGUARD_ANDROID;
@@ -72,6 +97,21 @@ export function InstallPage({ t, lang, region, setLang }: Props) {
           <button className="primary-button" onClick={install}><Download size={18} /> {t('installPwaButton')}</button>
         )}
         {installed && <p className="pill successful">{t('installPwaButton')} ✓</p>}
+      </section>
+
+      <section className="install-qr" aria-label={t('installQrTitle')}>
+        <div className="install-qr-card">
+          <QRCodeSVG value={qrValue} size={172} bgColor="#ffffff" fgColor="#050B18" level="M" />
+        </div>
+        <div className="install-qr-copy">
+          <span className="install-step-icon"><QrCode size={22} /></span>
+          <h2>{t('installQrTitle')}</h2>
+          <p>{t('installQrBody')}</p>
+          <button className="ghost-button small" onClick={copyLink}>
+            {copied ? <><Check size={15} /> {t('installQrCopied')}</> : <><Copy size={15} /> {t('installQrCopy')}</>}
+          </button>
+          <code className="install-qr-url">{qrValue}</code>
+        </div>
       </section>
 
       <section className="install-steps">

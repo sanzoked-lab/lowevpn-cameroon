@@ -351,6 +351,10 @@ export const fr: Dict = {
   installDataNote: 'Important : le VPN a besoin d’une connexion Internet existante (données mobiles ou Wi‑Fi). Il ne fournit pas de données à lui seul.',
   installPlatformDetected: 'Appareil détecté',
   installNotAndroid: 'Sur Android avec Chrome, utilisez le bouton d’installation ci-dessus. Sur iPhone, utilisez Safari → Partager → Sur l’écran d’accueil.',
+  installQrTitle: 'Scannez pour ouvrir sur votre téléphone',
+  installQrBody: 'Sur ordinateur, scannez ce code avec l’appareil photo de votre téléphone pour ouvrir cette page d’installation directement sur votre mobile.',
+  installQrCopy: 'Copier le lien',
+  installQrCopied: 'Lien copié ✓',
 };
 
 export const en: Dict = {
@@ -702,6 +706,10 @@ export const en: Dict = {
   installDataNote: 'Important: the VPN needs an existing internet connection (mobile data or Wi‑Fi). It does not supply data by itself.',
   installPlatformDetected: 'Device detected',
   installNotAndroid: 'On Android with Chrome, use the install button above. On iPhone, use Safari → Share → Add to Home Screen.',
+  installQrTitle: 'Scan to open on your phone',
+  installQrBody: 'On a computer, scan this code with your phone camera to open this install page directly on your mobile.',
+  installQrCopy: 'Copy link',
+  installQrCopied: 'Link copied ✓',
 };
 
 export const zh: Dict = {
@@ -1052,6 +1060,10 @@ export const zh: Dict = {
   installDataNote: '重要：VPN 需要已有的互联网连接（移动数据或 Wi‑Fi），它本身不提供数据。',
   installPlatformDetected: '已检测设备',
   installNotAndroid: '在 Android 上请用 Chrome 点击上方安装按钮；在 iPhone 上请用 Safari → 分享 → 添加到主屏幕。',
+  installQrTitle: '扫码在手机上打开',
+  installQrBody: '在电脑上，用手机相机扫描此二维码，即可在手机上直接打开此安装页面。',
+  installQrCopy: '复制链接',
+  installQrCopied: '已复制 ✓',
 };
 
 /** Maps a raw backend status/provider token to a translated label. */
