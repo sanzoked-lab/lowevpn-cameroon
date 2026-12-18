@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, CreditCard, UserRound, Settings, Smartphone, MessageCircle, Bot, Shield,
-  LogOut, Moon, Sun,
+  LogOut, Moon, Sun, Download,
 } from 'lucide-react';
 import { api } from '../api';
 import type { translator, Lang } from '../i18n';
@@ -97,6 +97,9 @@ export function Shell({ children, t, lang, region = 'cm', setLang, theme, setThe
           <a className="rail-link" href={whatsappUrl(supportNumber2)} target="_blank" rel="noreferrer">
             <MessageCircle size={20} strokeWidth={1.9} /><span>{t('supportAlt')}</span>
           </a>
+          <NavLink to="/install" className={({ isActive }) => `rail-link${isActive ? ' active' : ''}`}>
+            <Download size={20} strokeWidth={1.9} /><span>{t('installTitle')}</span>
+          </NavLink>
           <NavLink to="/ai-support" className={({ isActive }) => `rail-link${isActive ? ' active' : ''}`}>
             <Bot size={20} strokeWidth={1.9} /><span>{t('aiSupport')}</span>
           </NavLink>

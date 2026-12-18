@@ -1,6 +1,11 @@
 // Minimal app-shell cache. This does not create a VPN tunnel and never caches API responses.
-const CACHE = 'lowevpn-shell-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './brand/lowe-mark.svg', './brand/lowe-mascot.svg'];
+const CACHE = 'lowevpn-shell-v2';
+const SHELL = [
+  '/', '/index.html', '/manifest.webmanifest',
+  '/brand/lowe-mark.svg', '/brand/lowe-mascot.svg',
+  '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable-512.png',
+  '/brand/apple-touch-icon.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -22,6 +27,6 @@ self.addEventListener('fetch', (event) => {
       const copy = response.clone();
       caches.open(CACHE).then((cache) => cache.put(request, copy));
       return response;
-    }).catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html'))),
+    }).catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html'))),
   );
 });

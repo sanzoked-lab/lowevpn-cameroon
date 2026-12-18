@@ -14,6 +14,7 @@ import { AdminPage } from './pages/Admin';
 import { AssistantPage } from './pages/Assistant';
 import { SettingsPage } from './pages/Settings';
 import { PhoneGate, Welcome } from './pages/Entry';
+import { InstallPage } from './pages/Install';
 import {
   CheckoutPage, DashboardPage, DevicesPage, PackagesPage, PaymentsPage, ProfilePage, SupportPage,
 } from './pages/Customer';
@@ -157,6 +158,7 @@ export default function App() {
         <Route path="/login" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="login" />} />
         <Route path="/register" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="register" />} />
         <Route path="/recover" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="recover" />} />
+        <Route path="/install" element={<InstallPage t={t} lang={lang} region={region} setLang={setLang} />} />
         <Route path="/app" element={shell(<DashboardPage t={t} lang={lang} />)} />
         <Route path="/packages" element={shell(<PackagesPage t={t} lang={lang} />)} />
         <Route path="/checkout/:slug" element={shell(<CheckoutPage t={t} lang={lang} region={region} />)} />

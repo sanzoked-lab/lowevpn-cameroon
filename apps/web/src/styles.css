@@ -758,3 +758,26 @@ textarea { font: 12px/1.55 "JetBrains Mono", monospace; resize: vertical; }
   .quota-meta { gap: 6px 12px; }
 }
 
+/* Install / download page: the app is a PWA + official WireGuard client. */
+.install-page { min-height: 100vh; }
+.install-hero { padding: clamp(40px, 7vw, 90px) clamp(20px, 5vw, 72px) 30px; max-width: 860px; }
+.install-hero h1 { font-size: clamp(34px, 5vw, 58px); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 16px; font-weight: 900; }
+.install-hero .lead { color: var(--muted); font-size: clamp(15px, 1.6vw, 19px); line-height: 1.6; max-width: 640px; margin: 0 0 24px; }
+.install-hero .primary-button { margin-top: 6px; }
+.install-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; padding: 10px clamp(20px, 5vw, 72px) 30px; }
+.install-step { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px; border-radius: 16px; background: var(--surface, rgba(255,255,255,.04)); border: 1px solid var(--line, rgba(255,255,255,.08)); }
+.install-step-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: rgba(217,73,63,.15); color: var(--accent); }
+.install-step h2 { font-size: 16px; margin: 0; line-height: 1.35; }
+.install-step p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.install-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 8px; }
+.install-note { display: flex; gap: 12px; align-items: flex-start; margin: 0 clamp(20px, 5vw, 72px) 60px; padding: 18px 20px; border-radius: 14px; border: 1px solid rgba(245,196,81,.25); background: rgba(245,196,81,.07); color: var(--muted); }
+.install-note svg { color: var(--gold); flex: none; margin-top: 2px; }
+.install-note p { margin: 0 0 6px; font-size: 13px; line-height: 1.55; }
+.install-note p:last-child { margin-bottom: 0; }
+[data-theme='brand'] .install-step { background: rgba(255,255,255,.7); border-color: rgba(0,0,0,.08); }
+@media (max-width: 760px) {
+  .install-hero { padding: 32px 18px 20px; }
+  .install-steps { padding: 6px 16px 20px; grid-template-columns: 1fr; }
+  .install-note { margin: 0 16px 40px; }
+}
+

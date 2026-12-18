@@ -69,6 +69,7 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
           <button className="ghost-button" onClick={() => setTheme(theme === 'dark' ? 'brand' : 'dark')} title={t('theme')}>
             {theme === 'dark' ? '◐' : '◑'}
           </button>
+          <Link className="ghost-button" to="/install">{t('installTitle')}</Link>
           <Link className="ghost-button" to="/login">{t('signIn')}</Link>
           <Link className="primary-button small" to="/register">{t('getStarted')}</Link>
         </div>
