@@ -64,9 +64,25 @@ from .security import (
 from .seed import seed_database
 
 app = FastAPI(title="LOWEVPN CAMEROON API", version="0.1.0")
+
+# Explicit origins instead of "*" with credentials. Override with the
+# CORS_ORIGINS comma-separated setting for preview or custom deployments.
+_DEFAULT_CORS_ORIGINS = [
+    "https://lowevpn.com",
+    "https://www.lowevpn.com",
+    "https://cm.lowevpn.com",
+    "https://cn.lowevpn.com",
+    "https://cam-lowevpn.lowecampuse.com",
+    "https://lowevpn-cameroon.app.workbuddy.host",
+    "http://localhost:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:4173",
+]
+_configured_cors = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_configured_cors or _DEFAULT_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -74,6 +90,18 @@ app.add_middleware(
 
 _rate_hits: dict[tuple[str, str], list[float]] = defaultdict(list)
 _rate_lock = Lock()
+
+
+def client_address(request: Request) -> str:
+    """Behind Cloudflare Tunnel every request arrives from 127.0.0.1.
+
+    Trust the edge-supplied visitor IP when present, otherwise the limiter
+    would throttle every customer as one person.
+    """
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 @app.middleware("http")
@@ -85,7 +113,7 @@ async def rate_limit(request: Request, call_next):
     if request.method == "POST" and (
         path.startswith("/auth/") or path == "/payments/purchase" or path == "/support/chat"
     ):
-        key = (request.client.host if request.client else "unknown", path)
+        key = (client_address(request), path)
         limit = 30 if path.startswith("/auth/") else 20
         moment = time.monotonic()
         with _rate_lock:
@@ -130,11 +158,24 @@ def as_utc(value: datetime) -> datetime:
 
 
 def language(request: Request) -> str:
-    return lang_of(request.headers.get("accept-language"), settings.default_language)
+    default = "zh" if request_region(request) == "cn" else settings.default_language
+    return lang_of(request.headers.get("accept-language"), default)
 
 
 def request_region(request: Request) -> str:
-    """Region comes from the entry chooser header, or an explicit query param."""
+    """Resolve the edition from the URL first, then the chooser header.
+
+    Host-based deployments (cn.lowevpn.com) must never inherit a stale region
+    from browser storage; the URL is authoritative. Path-based deployments
+    (/cn) use the path, then the header chosen in the entry screen.
+    """
+    host_header = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    hostname = host_header.split(",")[0].strip().lower().split(":")[0]
+    path = request.url.path.lower()
+    if hostname.startswith("cn.") or path == "/cn" or path.startswith("/cn/"):
+        return "cn"
+    if hostname.startswith("cm.") or path == "/cm" or path.startswith("/cm/"):
+        return "cm"
     value = request.headers.get("x-lowevpn-region") or request.query_params.get("region")
     return region_of(value)
 
@@ -753,7 +794,7 @@ def public_settings(request: Request) -> dict:
     terms = profile.get("terms") or {}
     pricing_note = profile.get("pricing_note") or {}
     return {
-        "brand": "LOWEVPN CAMEROON",
+        "brand": "LOWEVPN 中国" if region_id == "cn" else "LOWEVPN CAMEROON",
         "country": profile["country"],
         "region": region_id,
         "region_label": profile["label"].get(lang, profile["label"].get("en", region_id)),
@@ -1135,15 +1176,33 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)) 
 
 
 @app.post("/auth/request-otp")
-def request_otp(body: OtpRequestIn, db: Session = Depends(get_db)) -> dict:
+def request_otp(body: OtpRequestIn, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Send a reset code to an email address (never claim an SMS was sent)."""
     identifier = body.identifier.strip()
-    try:
-        identifier = normalize_phone(identifier)
-    except ValueError:
-        if "@" not in identifier:
-            raise HTTPException(status_code=400, detail="invalid_cameroon_phone")
-    code = create_otp(db, identifier)
-    result = {"sent": True}
+    delivery = None
+    if "@" in identifier:
+        try:
+            identifier = normalize_email(identifier)
+        except ValueError:
+            fail(request, "invalid_email")
+        user = db.scalar(select(User).where(User.email == identifier))
+        code = create_otp(db, identifier)
+        receipt = emailer.queue_email(
+            db, user, identifier, "verification_code",
+            emailer.otp_body(code, language(request), request_region(request)),
+            region=request_region(request), language=language(request), email=identifier,
+        )
+        delivery = receipt["status"]
+    else:
+        try:
+            identifier = normalize_phone(identifier)
+        except ValueError:
+            fail(request, "invalid_cameroon_phone")
+        code = create_otp(db, identifier)
+        # No SMS provider is configured. Return an honest status instead of
+        # telling the customer a code was delivered when it was not.
+        delivery = "sms_not_configured"
+    result = {"sent": delivery == "sent", "email_delivery": delivery}
     if settings.expose_dev_otp:
         result["dev_otp"] = code
     return result
@@ -1319,9 +1378,11 @@ def email_login(body: EmailLoginIn, request: Request, db: Session = Depends(get_
                 raise HTTPException(status_code=409, detail="phone_already_registered")
             user.phone = phone
             user.phone_bound = True
-    db.commit()
+    # Do not persist a verified account that never supplied a phone number.
     if not user.phone_bound:
+        db.rollback()
         raise HTTPException(status_code=428, detail="phone_required")
+    db.commit()
     if not user.is_active:
         fail(request, "account_inactive", 403)
     token = create_access_token(user)

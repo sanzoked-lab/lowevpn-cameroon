@@ -1216,3 +1216,76 @@ def test_cancel_approval_link_and_revoke_vip_after_mistake():
         assert revoked.status_code == 200, revoked.text
         assert revoked.json()["revoked"] is True
 
+
+
+def test_host_and_path_override_stale_region_header():
+    """cn.lowevpn.com must never inherit Cameroon from browser storage."""
+    with TestClient(app) as client:
+        cm = client.get("/settings", headers={
+            "Host": "cm.lowevpn.com", "X-LoweVPN-Region": "cn", "Accept-Language": "fr",
+        }).json()
+        assert cm["region"] == "cm"
+        assert cm["currency"] == "XAF"
+
+        cn = client.get("/settings", headers={
+            "Host": "cn.lowevpn.com", "X-LoweVPN-Region": "cm", "Accept-Language": "",
+        }).json()
+        assert cn["region"] == "cn"
+        assert cn["currency"] == "CNY"
+        assert cn["brand"] == "LOWEVPN 中国"
+        assert cn["default_language"] == "zh"
+
+        cn_packages = client.get("/packages", headers={"Host": "cn.lowevpn.com"}).json()
+        assert cn_packages
+        assert all(p["slug"].startswith("cn-") for p in cn_packages)
+
+        generic = client.get("/settings", headers={
+            "Host": "example.test", "X-LoweVPN-Region": "cn",
+        }).json()
+        assert generic["region"] == "cn"
+
+
+def test_recovery_code_is_emailed_and_normalized_email_verifies():
+    with TestClient(app) as client:
+        created = client.post("/auth/register", json={
+            "phone": "670000777", "email": "reset.user@example.com",
+            "full_name": "Reset User", "password": "OldPass123!",
+        })
+        assert created.status_code == 200, created.text
+
+        recovery = client.post("/auth/request-otp", json={"identifier": "RESET.User@Example.com"})
+        assert recovery.status_code == 200, recovery.text
+        body = recovery.json()
+        assert body["email_delivery"] in {"sent", "smtp_not_configured", "failed"}
+        assert body["dev_otp"]
+
+        reset = client.post("/auth/reset-password", json={
+            "identifier": "reset.user@example.com",
+            "code": body["dev_otp"], "new_password": "BrandNew123!",
+        })
+        assert reset.status_code == 200, reset.text
+        assert client.post("/auth/login", json={
+            "phone": "reset.user@example.com", "password": "BrandNew123!",
+        }).status_code == 200
+
+
+def test_email_login_without_phone_does_not_persist_account():
+    with TestClient(app) as client:
+        email = "no.phone@example.com"
+        requested = client.post("/auth/email/request", json={"email": email})
+        assert requested.status_code == 200, requested.text
+        code = requested.json()["dev_otp"]
+        response = client.post("/auth/email/login", json={"email": email, "code": code})
+        assert response.status_code == 428, response.text
+
+        admin = admin_token(client)
+        customers = client.get("/admin/customers", headers=auth_header(admin)).json()
+        assert all(c.get("email") != email for c in customers)
+
+
+def test_cors_rejects_unknown_browser_origin():
+    with TestClient(app) as client:
+        blocked = client.get("/settings", headers={"Origin": "https://evil.example"})
+        assert blocked.headers.get("access-control-allow-origin") != "https://evil.example"
+        allowed = client.get("/settings", headers={"Origin": "https://www.lowevpn.com"})
+        assert allowed.headers.get("access-control-allow-origin") == "https://www.lowevpn.com"

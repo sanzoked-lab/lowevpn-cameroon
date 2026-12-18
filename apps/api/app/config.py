@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_notification_email: str = ""
     public_base_url: str = "http://localhost:5173"
+    # Comma-separated browser origins allowed to call the API with credentials.
+    cors_origins: str = ""
 
     # Outbound SMTP for email OTPs and one-click payment approval links.
     # Without these, codes are shown in-app in dev (dev_otp) and delivery is

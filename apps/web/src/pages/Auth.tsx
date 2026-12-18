@@ -26,6 +26,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [devOtp, setDevOtp] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
   const [delivery, setDelivery] = useState('');
   const [emailCodeFlow, setEmailCodeFlow] = useState(false);
   const [done, setDone] = useState('');
@@ -41,6 +42,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
       return;
     }
     setPending(true);
+    setCodeSent(false);
     try {
       if (mode === 'login') {
         if (!emailCodeFlow) {
@@ -57,11 +59,14 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
         );
         setDevOtp(result.dev_otp || '');
         setDelivery(result.email_delivery || '');
+        setCodeSent(true);
       } else if (mode === 'recover') {
-        const result = await api.post<{ dev_otp?: string }>(
+        const result = await api.post<{ dev_otp?: string; email_delivery?: string }>(
           '/auth/request-otp', { identifier: identifier.trim() }, false,
         );
         setDevOtp(result.dev_otp || '');
+        setDelivery(result.email_delivery || '');
+        setCodeSent(true);
       } else {
         // Signup: name + number + email only. The code goes to the email.
         const result = await api.post<{ dev_otp?: string; email_delivery?: string }>('/auth/register', {
@@ -72,6 +77,7 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
         }, false);
         setDevOtp(result.dev_otp || '');
         setDelivery(result.email_delivery || '');
+        setCodeSent(true);
       }
     } catch (e: any) {
       setError(e.message || t('error'));
@@ -162,14 +168,14 @@ export function Auth({ t, lang, region = 'cm', setLang, mode }: Props) {
         {mode === 'login' && (
           <p className="muted small">
             <button type="button" className="text-button" onClick={() => {
-              setEmailCodeFlow(!emailCodeFlow); setIdentifier(''); setDevOtp(''); setError('');
+              setEmailCodeFlow(!emailCodeFlow); setIdentifier(''); setDevOtp(''); setCodeSent(false); setDelivery(''); setError('');
             }}>
               {emailCodeFlow ? t('signInWithPassword') : t('signInWithEmailCode')}
             </button>
           </p>
         )}
         {mode === 'register' && <p className="muted small">{t('signupEmailHint')}</p>}
-        {devOtp && (
+        {codeSent && (
           <form onSubmit={verify} className="form-stack otp-box">
             <p className="eyebrow">{t('devOtp')}: <strong>{devOtp}</strong></p>
             {delivery && delivery !== 'sent' && <p className="muted small">{t('emailDelivery')}: {delivery}</p>}

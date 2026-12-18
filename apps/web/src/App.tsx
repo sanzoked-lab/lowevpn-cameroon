@@ -4,8 +4,8 @@ import { api, type PublicSettings } from './api';
 import { translator, type Lang } from './i18n';
 import { themeVariables, type ThemeName } from './theme';
 import {
-  clearEntry, entryPhone, normalizeLang, regionFromUrl, REGION_PROFILES,
-  saveEntry, storedRegion, type RegionId,
+  clearEntry, normalizeLang, regionFromUrl, REGION_PROFILES,
+  storedRegion, type RegionId,
 } from './regions';
 import { Shell } from './components/Shell';
 import { Landing } from './pages/Landing';
@@ -13,7 +13,7 @@ import { Auth } from './pages/Auth';
 import { AdminPage } from './pages/Admin';
 import { AssistantPage } from './pages/Assistant';
 import { SettingsPage } from './pages/Settings';
-import { PhoneGate, Welcome } from './pages/Entry';
+import { Welcome } from './pages/Entry';
 import { InstallPage } from './pages/Install';
 import {
   CheckoutPage, DashboardPage, DevicesPage, PackagesPage, PaymentsPage, ProfilePage, SupportPage,
@@ -31,14 +31,16 @@ function Protected({ children, staffOnly, staff, checking }: {
 
 export default function App() {
   const initial = regionFromUrl();
-  const initialRegion = initial.region || storedRegion();
-  const [region, setRegion] = useState<RegionId | null>(initialRegion);
+  // A visitor must see the public landing page before any sign-up step.
+  // Cameroon is the live edition; /cn and cn.lowevpn.com select China.
+  const initialRegion: RegionId = initial.region || storedRegion() || 'cm';
+  const [region, setRegion] = useState<RegionId>(initialRegion);
   const [prefixed, setPrefixed] = useState(initial.prefixed);
-  const [entered, setEntered] = useState(() => Boolean(entryPhone()));
   const [lang, setLangState] = useState<Lang>(() =>
     normalizeLang(initialRegion || 'cm', localStorage.getItem('lowevpn_lang')),
   );
   const [theme, setTheme] = useState<ThemeName>('dark');
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [me, setMe] = useState<{ role: string } | null>(null);
   const [authChecking, setAuthChecking] = useState(api.isAuthenticated());
@@ -53,36 +55,33 @@ export default function App() {
 
   function chooseRegion(next: RegionId) {
     localStorage.setItem('lowevpn_region', next);
+    localStorage.removeItem('lowevpn_entry_phone');
     const host = window.location.hostname.toLowerCase();
     const usePrefix = !(host.startsWith('cm.') || host.startsWith('cn.'));
     window.history.pushState({}, '', usePrefix ? `${REGION_PROFILES[next].path}/` : '/');
     setPrefixed(usePrefix);
     setRegion(next);
-    setEntered(false);
     setLangState(normalizeLang(next, localStorage.getItem('lowevpn_lang')));
   }
 
-  function backToRegions() {
+  function showChooser() {
     clearEntry();
-    window.history.pushState({}, '', '/');
-    setPrefixed(false);
-    setRegion(null);
-    setEntered(false);
+    setChooserOpen(true);
   }
 
-  function completeEntry(phone: string) {
-    if (!region) return;
-    saveEntry(region, phone);
-    setEntered(true);
+  function pickRegion(next: RegionId) {
+    setChooserOpen(false);
+    chooseRegion(next);
   }
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title = region === 'cn' ? 'LOWEVPN 中国' : 'LOWEVPN CAMEROON';
     document.documentElement.dataset.theme = theme;
     Object.entries(themeVariables[theme]).forEach(([key, value]) => {
       document.documentElement.style.setProperty(key, value);
     });
-  }, [lang, theme]);
+  }, [lang, theme, region]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,18 +124,10 @@ export default function App() {
     };
   }, [region]);
 
-  if (!region) {
+  if (chooserOpen) {
     return (
-      <BrowserRouter key="welcome">
-        <Welcome t={t} pinnedRegion={initial.region} onChoose={chooseRegion} />
-      </BrowserRouter>
-    );
-  }
-
-  if (!entered) {
-    return (
-      <BrowserRouter key={`gate-${region}`}>
-        <PhoneGate t={t} region={region} onDone={completeEntry} onBack={backToRegions} />
+      <BrowserRouter key="choose">
+        <Welcome t={t} pinnedRegion={region} onChoose={pickRegion} />
       </BrowserRouter>
     );
   }
@@ -154,7 +145,7 @@ export default function App() {
   return (
     <BrowserRouter key={`${region}-${prefixed ? 'path' : 'host'}`} basename={prefixed ? `/${region}` : '/'}>
       <Routes>
-        <Route path="/" element={<Landing t={t} lang={lang} region={region} setLang={setLang} theme={theme} setTheme={setTheme} />} />
+        <Route path="/" element={<Landing t={t} lang={lang} region={region} setLang={setLang} theme={theme} setTheme={setTheme} onChooseRegion={showChooser} />} />
         <Route path="/login" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="login" />} />
         <Route path="/register" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="register" />} />
         <Route path="/recover" element={<Auth t={t} lang={lang} region={region} setLang={setLang} mode="recover" />} />
@@ -162,7 +153,7 @@ export default function App() {
         <Route path="/app" element={shell(<DashboardPage t={t} lang={lang} />)} />
         <Route path="/packages" element={shell(<PackagesPage t={t} lang={lang} />)} />
         <Route path="/checkout/:slug" element={shell(<CheckoutPage t={t} lang={lang} region={region} />)} />
-        <Route path="/payments" element={shell(<PaymentsPage t={t} lang={lang} />)} />
+        <Route path="/payments" element={shell(<PaymentsPage t={t} lang={lang} region={region} />)} />
         <Route path="/devices" element={shell(<DevicesPage t={t} lang={lang} />)} />
         <Route path="/profile" element={shell(<ProfilePage t={t} lang={lang} />)} />
         <Route path="/settings" element={shell(

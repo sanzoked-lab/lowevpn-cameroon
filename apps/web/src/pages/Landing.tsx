@@ -24,9 +24,10 @@ type Props = {
   setLang: (lang: Lang) => void;
   theme: ThemeName;
   setTheme: (theme: ThemeName) => void;
+  onChooseRegion?: () => void;
 };
 
-export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Props) {
+export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme, onChooseRegion }: Props) {
   const [packages, setPackages] = useState<Package[]>([]);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [friday, setFriday] = useState<FridayOffer | null>(null);
@@ -65,6 +66,11 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
       <header className="landing-nav">
         <Brand />
         <div className="landing-actions">
+          {onChooseRegion && (
+            <button className="ghost-button" onClick={onChooseRegion} title={t('changeRegion')}>
+              {REGION_PROFILES[region].flag} {REGION_PROFILES[region].currencyLabel}
+            </button>
+          )}
           <button className="ghost-button" onClick={() => setLang(nextLang(region, lang))}>{lang.toUpperCase()}</button>
           <button className="ghost-button" onClick={() => setTheme(theme === 'dark' ? 'brand' : 'dark')} title={t('theme')}>
             {theme === 'dark' ? '◐' : '◑'}
@@ -111,7 +117,7 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
           </div>
           <div className="friday-right">
             <span className="friday-clock">{countdown}</span>
-            <Link className="primary-button" to="#packages">{t('seePackages')} <ArrowRight size={18} /></Link>
+            <a className="primary-button" href="#packages">{t('seePackages')} <ArrowRight size={18} /></a>
           </div>
         </section>
       )}
@@ -144,7 +150,7 @@ export function Landing({ t, lang, region = 'cm', setLang, theme, setTheme }: Pr
               <p className="package-name">{pkg.name}</p>
               <p className="package-price">
                 {pkg.customizable ? t('getStarted') : (pkg.final_price_label || pkg.price_label)}
-                {!pkg.customizable && Boolean(pkg.discount_xaf) && <><del className="package-old-price">{pkg.price_label}</del><small className="package-save">{t('youSave')} {pkg.discount_xaf?.toLocaleString()} FCFA</small></>}
+                {!pkg.customizable && Boolean(pkg.discount_xaf) && <><del className="package-old-price">{pkg.price_label}</del><small className="package-save">{t('youSave')} {pkg.discount_xaf?.toLocaleString()} {settings?.currency_label || profile.currencyLabel}</small></>}
               </p>
               <p className="package-meta">{pkg.customizable ? t('customPlan') : `${pkg.data_label} · ${pkg.duration_label}`}</p>
               <p className="muted small">{pkg.description}</p>

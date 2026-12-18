@@ -45,20 +45,20 @@ describe('App shell', () => {
     expect(screen.getAllByText(/VOTRE CONNECTION|YOUR CONNECTION/).length).toBeGreaterThan(0);
   });
 
-  it('opens with the region chooser and gates the phone number', async () => {
+  it('shows the public landing page before signup and lets visitors switch edition', async () => {
     localStorage.removeItem('lowevpn_region');
     localStorage.removeItem('lowevpn_entry_phone');
     window.history.pushState({}, '', '/');
 
     render(<App />);
-    expect(await screen.findByText('Choisissez votre version')).toBeTruthy();
-    fireEvent.click(screen.getByText('Chine'));
-    expect(await screen.findByText('输入您的号码')).toBeTruthy();
+    // No phone-number gate: the main page is public.
+    expect(await screen.findByText(/Internet fiable pour le/)).toBeTruthy();
+    expect(screen.queryByText('Entrez votre numéro')).toBeNull();
 
-    const input = screen.getByPlaceholderText('+86 1XX XXXX XXXX');
-    fireEvent.change(input, { target: { value: '13800138000' } });
-    fireEvent.click(screen.getByRole('button', { name: /继续/ }));
-    expect(localStorage.getItem('lowevpn_entry_phone')).toBe('+8613800138000');
+    fireEvent.click(screen.getByTitle('Changer de pays'));
+    fireEvent.click(await screen.findByText('Chine'));
+    expect(await screen.findByText('中国独立版本。')).toBeTruthy();
+    expect(localStorage.getItem('lowevpn_region')).toBe('cn');
   });
 
   it('redirects a stale staff session to login instead of hanging on Checking access', async () => {

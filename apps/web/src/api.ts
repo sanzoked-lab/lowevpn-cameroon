@@ -1,8 +1,15 @@
 // In development, /api is proxied by Vite to the backend. In a built static
 // deployment, set VITE_API_URL to the public API origin.
+import { regionFromUrl, storedRegion, type RegionId } from './regions';
+
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
 type Options = RequestInit & { auth?: boolean };
+
+/** The current edition comes from the URL first, not stale browser storage. */
+export function currentRegion(): RegionId {
+  return regionFromUrl().region || storedRegion() || 'cm';
+}
 
 function token(): string | null {
   return sessionStorage.getItem('lowevpn_session');
@@ -18,9 +25,11 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, options: Options = {}): Promise<T> {
   const headers = new Headers(options.headers);
+  const region = currentRegion();
+  const storedLang = localStorage.getItem('lowevpn_lang');
   headers.set('Content-Type', 'application/json');
-  headers.set('Accept-Language', localStorage.getItem('lowevpn_lang') || (localStorage.getItem('lowevpn_region') === 'cn' ? 'zh' : 'fr'));
-  headers.set('X-LoweVPN-Region', localStorage.getItem('lowevpn_region') || 'cm');
+  headers.set('Accept-Language', storedLang || (region === 'cn' ? 'zh' : 'fr'));
+  headers.set('X-LoweVPN-Region', region);
   if (options.auth !== false && token()) headers.set('Authorization', `Bearer ${token()}`);
   const response = await fetch(`${BASE}${path}`, { ...options, headers });
   let body: any = null;
@@ -51,6 +60,9 @@ export const api = {
   delete: <T>(path: string, auth = true) => request<T>(path, { method: 'DELETE', auth }),
   blob: async (path: string): Promise<Blob> => {
     const headers = new Headers();
+    const region = currentRegion();
+    headers.set('Accept-Language', localStorage.getItem('lowevpn_lang') || (region === 'cn' ? 'zh' : 'fr'));
+    headers.set('X-LoweVPN-Region', region);
     if (token()) headers.set('Authorization', `Bearer ${token()}`);
     const response = await fetch(`${BASE}${path}`, { headers });
     if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);

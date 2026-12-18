@@ -15,6 +15,10 @@ import type { Lang } from '../i18n';
 type Props = { t: ReturnType<typeof translator>; lang: Lang };
 type CheckoutProps = Props & { region: RegionId };
 
+function currencyLabel(region: RegionId | undefined, settings?: PublicSettings | null): string {
+  return settings?.currency_label || (region === 'cn' ? 'CNY' : 'FCFA');
+}
+
 type DashboardData = {
   user: { full_name: string; phone: string };
   subscription: Subscription | null;
@@ -479,7 +483,7 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
     api.get<Package[]>('/packages').then((items) => {
       setPackages(items);
       const p = items.find((i) => i.slug === slug);
-      if (p) setProvider(p.price_xaf ? 'manual' : 'manual');
+      if (p)       if (p) setProvider('manual');
     }).catch(() => undefined);
     api.get<PublicSettings>('/settings').then((s) => {
       setSettings(s);
@@ -530,7 +534,7 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
 
   return (
     <div className="page-stack narrow">
-      <div className="page-title"><div><p className="eyebrow">FCFA</p><h1>{t('checkout')}</h1></div></div>
+      <div className="page-title"><div><p className="eyebrow">{currencyLabel(region, settings)}</p><h1>{t('checkout')}</h1></div></div>
       {error && <div className="notice error">{error}</div>}
       {!pkg ? <p className="muted">{t('loading')}</p> : (
         <section className="panel">
@@ -538,7 +542,7 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
             <div><span>{pkg.name}</span><strong>{displayPrice}</strong>
               {Boolean(pkg.discount_xaf || customQuote?.discount_xaf) && (
                 <small className="package-save">
-                  {t('youSave')} {(customQuote?.discount_xaf ?? pkg.discount_xaf ?? 0).toLocaleString()} FCFA
+                  {t('youSave')} {(customQuote?.discount_xaf ?? pkg.discount_xaf ?? 0).toLocaleString()} {currencyLabel(region, settings)}
                   {' · '}{t('bulkOffer')}
                 </small>
               )}
@@ -604,8 +608,8 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
           <CreditCard size={28} />
           <h2>{t('pending')}</h2>
           <p>{result.instructions}</p>
-          <p className="muted small">Reference: {result.reference} · {result.amount_xaf.toLocaleString()} FCFA
-            {result.discount_xaf ? ` · ${t('totalDiscount')}: ${result.discount_xaf.toLocaleString()} FCFA` : ''}
+          <p className="muted small">Reference: {result.reference} · {result.amount_label || `${result.amount_xaf.toLocaleString()} ${currencyLabel(region, settings)}`}
+            {result.discount_xaf ? ` · ${t('totalDiscount')}: ${result.discount_xaf.toLocaleString()} ${currencyLabel(region, settings)}` : ''}
             {result.bulk_discount_xaf ? ` (${t('bulkOffer')})` : ''}</p>
           <form className="form-stack proof-form" onSubmit={submitProof}>
             <h3>{t('attachProof')}</h3>
@@ -640,7 +644,7 @@ export function CheckoutPage({ t, lang, region }: CheckoutProps) {
   );
 }
 
-export function PaymentsPage({ t, lang }: Props) {
+export function PaymentsPage({ t, lang, region }: Props & { region?: RegionId }) {
   const [items, setItems] = useState<Payment[]>([]);
   useEffect(() => { api.get<Payment[]>('/payments').then(setItems).catch(() => undefined); }, [lang]);
   return (
@@ -649,7 +653,7 @@ export function PaymentsPage({ t, lang }: Props) {
       {items.length ? (
         <section className="panel">
           <table className="data-table">
-            <thead><tr><th>#</th><th>{t('colProvider')}</th><th>FCFA</th><th>{t('status')}</th><th>{t('dateLabel')}</th></tr></thead>
+            <thead><tr><th>#</th><th>{t('colProvider')}</th><th>{currencyLabel(region)}</th><th>{t('status')}</th><th>{t('dateLabel')}</th></tr></thead>
             <tbody>{items.map((p) => (
               <tr key={p.id}><td>{p.id}</td><td>{statusLabel(lang, p.provider)}</td><td>{(p.amount_label || p.amount_xaf.toLocaleString())}</td>
                 <td><span className={`pill ${p.status.toLowerCase()}`}>{statusLabel(lang, p.status)}</span></td><td>{formatDate(p.created_at, lang)}</td></tr>
